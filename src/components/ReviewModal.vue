@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
   Activity,
   AlertCircle,
+  Bot,
   BrainCircuit,
   ChevronDown,
   Clock3,
@@ -18,13 +19,17 @@ import {
   TrendingUp,
   X,
 } from 'lucide-vue-next'
-import type { DraftReview, SeriesSnapshot, StatsBasis, StructureFinding, SynergyBasis } from '../types'
+import heroesData from '../data/heroes.json'
+import type { AiTurnRecord, DraftReview, Hero, SeriesSnapshot, StatsBasis, StructureFinding, SynergyBasis } from '../types'
 import RadarChart from './RadarChart.vue'
 
 const props = defineProps<{
   snapshot: SeriesSnapshot
   aiConfigured: boolean
+  aiHistory: AiTurnRecord[]
 }>()
+
+const heroMap = new Map((heroesData as Hero[]).map((hero) => [hero.id, hero]))
 
 const emit = defineEmits<{ close: [] }>()
 const review = ref<DraftReview | null>(null)
@@ -51,6 +56,31 @@ const favoredText = computed(() => {
 
 const consistencyIssues = computed(() => review.value?.consistency?.issues ?? [])
 const consistencyRepairs = computed(() => review.value?.repairs ?? [])
+
+// AI 逐手历史按局分组，同一局内按落子顺序排；序号是这一方在本局的第几手禁/选
+const aiHistoryGames = computed(() => {
+  const groups = new Map<number, AiTurnRecord[]>()
+  for (const record of props.aiHistory) {
+    const list = groups.get(record.gameNumber) ?? []
+    list.push(record)
+    groups.set(record.gameNumber, list)
+  }
+  return [...groups.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([gameNumber, records]) => {
+      let picks = 0
+      let bans = 0
+      const turns = records
+        .slice()
+        .sort((a, b) => a.step - b.step)
+        .map((record) => {
+          if (record.type === 'ban') bans += 1
+          else picks += 1
+          return { ...record, ordinal: record.type === 'ban' ? bans : picks }
+        })
+      return { gameNumber, turns }
+    })
+})
 
 const teamSections = computed(() => {
   if (!review.value) return []
@@ -555,6 +585,49 @@ onUnmounted(() => {
             <button :disabled="loading" @click="requestReview"><RefreshCw :size="15" />重新分析</button>
           </div>
         </template>
+
+        <!-- AI 选人历史：客户端存档，不依赖复盘接口，没配密钥也能逐手看 -->
+        <details v-if="aiHistoryGames.length" class="ai-history-fold">
+          <summary class="layer-head">
+            <span class="layer-index"><Bot :size="16" /></span>
+            <div class="layer-title">
+              <h3>AI 选人历史</h3>
+              <span>逐手候选与理由 · 刷新页面后仍保留</span>
+            </div>
+            <span class="fold-hint"><ChevronDown :size="18" /></span>
+          </summary>
+          <div class="ai-history-body">
+            <section v-for="game in aiHistoryGames" :key="game.gameNumber" class="ai-history-game">
+              <header><b>第 {{ game.gameNumber }} 局</b><span>{{ game.turns.length }} 手</span></header>
+              <details v-for="turn in game.turns" :key="`${turn.gameNumber}-${turn.step}`" class="ai-history-turn">
+                <summary>
+                  <span class="ai-history-step" :class="turn.type">{{ turn.type === 'ban' ? '禁' : '选' }}{{ turn.ordinal }}</span>
+                  <img v-if="heroMap.get(turn.heroId)" :src="heroMap.get(turn.heroId)!.avatar" :alt="turn.heroName">
+                  <b>{{ turn.heroName }}</b>
+                  <span class="ai-history-reason">{{ turn.reason }}</span>
+                  <span class="ai-history-engine">{{ turn.engine === 'deepseek' ? '模型' : turn.engine === 'fallback' ? '兜底' : '规则' }}</span>
+                  <span class="ai-history-cands">{{ turn.shortlist.length }} 候选</span>
+                </summary>
+                <div v-if="turn.shortlist.length" class="ai-history-candidates">
+                  <div
+                    v-for="(cand, index) in turn.shortlist"
+                    :key="cand.heroId"
+                    class="ai-history-cand"
+                    :class="{ chosen: cand.heroId === turn.heroId }"
+                  >
+                    <span class="ai-history-rank">{{ index + 1 }}</span>
+                    <img :src="heroMap.get(cand.heroId)?.avatar" :alt="cand.name" loading="lazy">
+                    <b>{{ cand.name }}</b>
+                    <span class="ai-history-lane">{{ cand.lane }}</span>
+                    <span class="ai-history-score">{{ cand.score }}</span>
+                    <p :title="cand.reasons.join('；')">{{ cand.reasons.join('；') }}</p>
+                  </div>
+                </div>
+                <p v-else class="ai-history-empty">这一手没有候选依据（规则兜底或超时落子）</p>
+              </details>
+            </section>
+          </div>
+        </details>
       </div>
     </section>
   </div>

@@ -32,6 +32,7 @@ const {
   settings,
   previousGames,
   currentGame,
+  aiHistory,
   blueName,
   redName,
   selectedHeroId,
@@ -227,6 +228,15 @@ function handleUndo() {
   aiChosenId.value = 0
 }
 
+// 进入下一局后上一局的 AI 依据已失效，留着会误导成这局的决策
+function handleNextGame() {
+  nextGame()
+  aiNote.value = ''
+  aiStyle.value = null
+  aiShortlist.value = []
+  aiChosenId.value = 0
+}
+
 watch(
   () => [screen.value, aiTurn.value, currentGame.value.actions.length, peakSide.value] as const,
   () => {
@@ -259,6 +269,8 @@ watch(peakSide, () => {
 })
 
 onMounted(async () => {
+  // 本机有存档就直接回到对局，刷新页面不丢系列赛
+  if (hasAnyProgress()) screen.value = 'draft'
   try {
     const response = await fetch('/api/health')
     const result = await response.json()
@@ -382,7 +394,7 @@ onMounted(async () => {
         </div>
 
         <AiCandidatePanel
-          v-if="isAiGame"
+          v-if="isAiGame && (!currentGame.isPeak || peakRevealed)"
           :note="aiNote"
           :style="aiStyle"
           :shortlist="aiShortlist"
@@ -456,7 +468,7 @@ onMounted(async () => {
             </div>
             <div class="complete-actions">
               <button v-if="currentGame.isPeak && !peakRevealed" class="reveal-button" @click="peakRevealed = true"><Eye :size="17" />揭晓阵容</button>
-              <button v-if="!isSeriesEnd" class="next-game" @click="nextGame">进入第 {{ currentGame.number + 1 }} 局<ArrowRight :size="17" /></button>
+              <button v-if="!isSeriesEnd" class="next-game" @click="handleNextGame">进入第 {{ currentGame.number + 1 }} 局<ArrowRight :size="17" /></button>
               <button class="review-button" @click="openReview"><BrainCircuit :size="18" />AI 阵容复盘</button>
             </div>
           </template>
@@ -505,9 +517,15 @@ onMounted(async () => {
 
     <footer class="app-footer">
       <span>英雄数据与头像来源：王者荣耀官方网站 · 133 名英雄本地缓存</span>
-      <span>BP 记录仅在当前页面会话中保留，可通过右上角导出 JSON</span>
+      <span>BP 记录自动保存在本机浏览器，可通过右上角导出 JSON</span>
     </footer>
 
-    <ReviewModal v-if="reviewOpen" :snapshot="snapshot" :ai-configured="aiConfigured" @close="reviewOpen = false" />
+    <ReviewModal
+      v-if="reviewOpen"
+      :snapshot="snapshot"
+      :ai-configured="aiConfigured"
+      :ai-history="aiHistory"
+      @close="reviewOpen = false"
+    />
   </div>
 </template>

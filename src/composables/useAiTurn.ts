@@ -70,6 +70,21 @@ export function useAiTurn(heroes: Hero[], draft: Draft) {
       aiChosenId.value = Number(result.heroId)
       draft.confirmHero(Number(result.heroId))
       advanced = draft.currentGame.value.actions.length > expected
+      if (advanced) {
+        const heroId = Number(result.heroId)
+        draft.recordAiTurn({
+          gameNumber: draft.currentGame.value.number,
+          step: expected,
+          side,
+          type,
+          heroId,
+          heroName: result.heroName || heroMap.get(heroId)?.name || String(heroId),
+          reason: result.reason || '',
+          engine: result.engine || 'rules',
+          style: result.style ?? null,
+          shortlist: Array.isArray(result.shortlist) ? result.shortlist : [],
+        })
+      }
       if (draft.currentGame.value.isPeak && draft.sidePicks(draft.aiSide.value).length >= 5) {
         draft.peakSide.value = draft.settings.humanSide
       }
@@ -93,6 +108,20 @@ export function useAiTurn(heroes: Hero[], draft: Draft) {
         if (fallback) {
           draft.confirmHero(fallback.id)
           advanced = draft.currentGame.value.actions.length > expected
+          if (advanced) {
+            draft.recordAiTurn({
+              gameNumber: draft.currentGame.value.number,
+              step: expected,
+              side,
+              type,
+              heroId: fallback.id,
+              heroName: fallback.name,
+              reason: aiNote.value,
+              engine: 'fallback',
+              style: aiStyle.value,
+              shortlist: [],
+            })
+          }
         }
       }
     } finally {

@@ -1313,6 +1313,56 @@ h1, h2, h3, h4 { margin: 0; }
 }
 .review-footer button:hover { background: rgba(255, 255, 255, .09); }
 
+/* ---------- 复盘 · AI 选人历史 ---------- */
+.ai-history-fold {
+  margin-top: 22px; border: 1px solid var(--line-2); border-radius: var(--r-m);
+  background: rgba(10, 20, 45, .4); overflow: hidden;
+}
+.ai-history-fold > summary {
+  list-style: none; cursor: pointer; padding: 13px 16px; transition: background .16s;
+}
+.ai-history-fold > summary::-webkit-details-marker { display: none; }
+.ai-history-fold > summary:hover { background: rgba(255, 255, 255, .035); }
+.ai-history-fold[open] > summary { border-bottom: 1px solid var(--line-2); }
+.ai-history-fold[open] .fold-hint { transform: rotate(180deg); }
+.ai-history-body { display: flex; flex-direction: column; gap: 14px; padding: 14px 16px 16px; }
+.ai-history-game > header { display: flex; align-items: baseline; gap: 10px; margin-bottom: 7px; color: var(--gold-2); font-size: 12px; }
+.ai-history-game > header span { color: var(--text-4); font-size: 10px; }
+.ai-history-turn {
+  border: 1px solid var(--line); border-radius: 8px; background: rgba(255, 255, 255, .02); overflow: hidden;
+}
+.ai-history-turn + .ai-history-turn { margin-top: 6px; }
+.ai-history-turn > summary {
+  list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px;
+  padding: 8px 10px; font-size: 11px; transition: background .16s;
+}
+.ai-history-turn > summary::-webkit-details-marker { display: none; }
+.ai-history-turn > summary:hover { background: rgba(255, 255, 255, .035); }
+.ai-history-step {
+  flex: 0 0 auto; padding: 2px 6px; border-radius: 4px;
+  background: var(--ban-soft); color: var(--ban); font-size: 9px; letter-spacing: .04em;
+}
+.ai-history-step.pick { background: var(--pick-soft); color: var(--pick); }
+.ai-history-turn > summary img { width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--line-2); }
+.ai-history-turn > summary b { color: var(--text); font-size: 11.5px; white-space: nowrap; }
+.ai-history-reason {
+  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3);
+}
+.ai-history-engine, .ai-history-cands { flex: 0 0 auto; color: var(--text-4); font-size: 9px; white-space: nowrap; }
+.ai-history-candidates { border-top: 1px solid var(--line); padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+.ai-history-cand {
+  display: grid; grid-template-columns: 18px 22px minmax(64px, 96px) 46px 40px 1fr; align-items: center; gap: 7px;
+  padding: 4px 6px; border-radius: 5px; color: var(--text-3); font-size: 10.5px;
+}
+.ai-history-cand.chosen { background: var(--pick-soft); color: var(--text); }
+.ai-history-cand img { width: 22px; height: 22px; border-radius: 50%; }
+.ai-history-cand b { color: var(--text-2); font-weight: 600; white-space: nowrap; }
+.ai-history-cand p { margin: 0; color: var(--text-4); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-history-rank { color: var(--text-4); font-family: 'Barlow Condensed', sans-serif; }
+.ai-history-score { color: var(--gold); font-family: 'Barlow Condensed', sans-serif; font-size: 12px; }
+.ai-history-lane { color: var(--text-4); white-space: nowrap; }
+.ai-history-empty { margin: 0; padding: 10px; color: var(--text-4); font-size: 10.5px; }
+
 /* ---------- Motion ---------- */
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes pulse { 50% { opacity: .3; } }

@@ -1,4 +1,4 @@
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import {
   addAction,
   createGame,
@@ -11,8 +11,10 @@ import {
   undoLastAction,
 } from '../engine/draft'
 import { applyLaneDrop, invertLineup, resolveLanes, type LaneLineup } from '../engine/lineup'
+import { buildSeriesSave, parseSeriesSave, SERIES_STATE_KEY } from '../engine/series-storage'
 import type {
   ActionType,
+  AiTurnRecord,
   Game,
   Hero,
   SeriesSettings,
@@ -52,28 +54,52 @@ function bumpSeriesIndex() {
   return next
 }
 
+/** 读本机存档；隐私模式或损坏数据都按「没有存档」处理 */
+function readSavedSeries() {
+  try {
+    return parseSeriesSave(window.localStorage.getItem(SERIES_STATE_KEY))
+  } catch {
+    return null
+  }
+}
+
 export function useDraft(heroes: Hero[]) {
   const heroMap = new Map(heroes.map((hero) => [hero.id, hero]))
-  const settings = reactive<SeriesSettings>({
+  const saved = readSavedSeries()
+  const settings = reactive<SeriesSettings>(saved?.settings ?? {
     mode: 'global',
     format: 7,
     ruleset: 'kpl2026',
     opponent: 'human',
     humanSide: 'blue',
   })
-  const previousGames = ref<Game[]>([])
-  const seriesSeed = ref(newSeriesSeed())
+  const previousGames = ref<Game[]>(saved?.previousGames ?? [])
+  const seriesSeed = ref(saved?.seriesSeed || newSeriesSeed())
   /** 第几场系列赛：AI 的思路按它轮转，保证每开一场新系列赛就换打法 */
-  const seriesIndex = ref(readSeriesIndex())
-  const currentGame = ref<Game>(createGame(1, settings.format))
-  const blueName = ref('蓝色方')
-  const redName = ref('红色方')
+  const seriesIndex = ref(saved?.seriesIndex ?? readSeriesIndex())
+  const currentGame = ref<Game>(saved?.currentGame ?? createGame(1, settings.format))
+  const blueName = ref(saved?.blueName ?? '蓝色方')
+  const redName = ref(saved?.redName ?? '红色方')
   const selectedHeroId = ref<number | null>(null)
   const peakSide = ref<Side>('blue')
   const peakRevealed = ref(false)
   const error = ref('')
   /** 手动排布的分路：heroId -> laneId，只存被拖过的整队结果 */
-  const manualLanes = reactive<Record<Side, LaneLineup>>({ blue: {}, red: {} })
+  const manualLanes = reactive<Record<Side, LaneLineup>>({
+    blue: saved?.manualLanes.blue ?? {},
+    red: saved?.manualLanes.red ?? {},
+  })
+  /** AI 每手的候选依据，随系列赛一起落盘，复盘时逐手展开 */
+  const aiHistory = ref<AiTurnRecord[]>(saved?.aiHistory ?? [])
+
+  // 巅峰对决刷新恢复：如果当前操作方已经选满，交还给还缺人的一方。
+  // 否则「人类已选 5 人、AI 还没开始」时刷新，peakSide 回到人类，局面会再次卡死。
+  if (currentGame.value.isPeak) {
+    const blueCount = getSideHeroIds(currentGame.value, 'blue', 'pick').length
+    const redCount = getSideHeroIds(currentGame.value, 'red', 'pick').length
+    if (blueCount >= 5 && redCount < 5) peakSide.value = 'red'
+    else if (redCount >= 5 && blueCount < 5) peakSide.value = 'blue'
+  }
 
   const currentStep = computed(() => getCurrentStep(currentGame.value, settings.ruleset))
   const activeSide = computed<Side>(() => (
@@ -95,6 +121,30 @@ export function useDraft(heroes: Hero[]) {
     return activeSide.value === aiSide.value
   })
 
+  // 系列赛任何变化都落盘：刷新页面或关掉标签页后还能接着打。
+  // 写失败（隐私模式、配额满）就退化成只存内存，不影响对局。
+  watch(
+    [settings, blueName, redName, seriesSeed, seriesIndex, previousGames, currentGame, manualLanes, aiHistory],
+    () => {
+      try {
+        window.localStorage.setItem(SERIES_STATE_KEY, JSON.stringify(buildSeriesSave({
+          settings: { ...settings },
+          blueName: blueName.value,
+          redName: redName.value,
+          seriesSeed: seriesSeed.value,
+          seriesIndex: seriesIndex.value,
+          previousGames: previousGames.value,
+          currentGame: currentGame.value,
+          manualLanes: { blue: { ...manualLanes.blue }, red: { ...manualLanes.red } },
+          aiHistory: aiHistory.value,
+        })))
+      } catch {
+        // 本机不可写时不报错，对局照常进行
+      }
+    },
+    { deep: true },
+  )
+
   function clearTransientState() {
     selectedHeroId.value = null
     peakSide.value = 'blue'
@@ -104,11 +154,23 @@ export function useDraft(heroes: Hero[]) {
     manualLanes.red = {}
   }
 
+  /** 撤销/重开后，被撤掉的 AI 决策记录一并清掉，避免复盘里出现没发生过的选择 */
+  function pruneAiHistory(gameNumber: number, keepSteps: number) {
+    aiHistory.value = aiHistory.value.filter((record) => (
+      record.gameNumber !== gameNumber || record.step < keepSteps
+    ))
+  }
+
+  function recordAiTurn(record: AiTurnRecord) {
+    aiHistory.value.push(record)
+  }
+
   function resetSeries() {
     previousGames.value = []
     seriesSeed.value = newSeriesSeed()
     seriesIndex.value = bumpSeriesIndex()
     currentGame.value = createGame(1, settings.format)
+    aiHistory.value = []
     clearTransientState()
   }
 
@@ -128,12 +190,21 @@ export function useDraft(heroes: Hero[]) {
   function confirmHero(heroId: number) {
     error.value = ''
     try {
+      const side = activeSide.value
       addAction(currentGame.value, {
         heroId,
-        side: activeSide.value,
+        side,
         type: activeType.value,
       }, previousGames.value, settings, heroes)
       selectedHeroId.value = null
+      // 巅峰对决双方各自选满 5 人：先选完的一方交还选择权。
+      // 否则人机执蓝时人类选满后 peakSide 仍停在人类，AI 永远轮不到，局面卡死。
+      if (currentGame.value.isPeak) {
+        const other: Side = side === 'blue' ? 'red' : 'blue'
+        const ownCount = getSideHeroIds(currentGame.value, side, 'pick').length
+        const otherCount = getSideHeroIds(currentGame.value, other, 'pick').length
+        if (ownCount >= 5 && otherCount < 5) peakSide.value = other
+      }
     } catch (cause) {
       error.value = cause instanceof Error ? cause.message : '操作失败，请重试'
     }
@@ -158,6 +229,7 @@ export function useDraft(heroes: Hero[]) {
     } else {
       undoLastAction(currentGame.value)
     }
+    pruneAiHistory(currentGame.value.number, currentGame.value.actions.length)
     selectedHeroId.value = null
     error.value = ''
   }
@@ -165,7 +237,9 @@ export function useDraft(heroes: Hero[]) {
   function resetCurrentGame() {
     if (!currentGame.value.actions.length) return
     if (!window.confirm('仅清空当前小局的 BP 操作，是否继续？')) return
-    currentGame.value = createGame(currentGame.value.number, settings.format)
+    const number = currentGame.value.number
+    currentGame.value = createGame(number, settings.format)
+    pruneAiHistory(number, 0)
     clearTransientState()
   }
 
@@ -230,6 +304,7 @@ export function useDraft(heroes: Hero[]) {
       teams: { blue: blueName.value, red: redName.value },
       previousGames: previousGames.value,
       currentGame: currentGame.value,
+      aiHistory: aiHistory.value,
     }
     const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }))
     const link = document.createElement('a')
@@ -245,6 +320,8 @@ export function useDraft(heroes: Hero[]) {
     seriesSeed,
     seriesIndex,
     currentGame,
+    aiHistory,
+    recordAiTurn,
     blueName,
     redName,
     selectedHeroId,

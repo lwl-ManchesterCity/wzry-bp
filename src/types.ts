@@ -299,6 +299,27 @@ export interface StatsBasis {
   red: { picks: HeroStatLine[]; bans: HeroStatLine[] }
 }
 
+export interface DraftStyleInfo {
+  key: string
+  label: string
+  summary: string
+}
+
+/** AI 一手的决策存档：刷新后仍能在复盘里逐手展开当时为什么这么选 */
+export interface AiTurnRecord {
+  gameNumber: number
+  /** 落子前的操作数，用来还原这是本局第几手 */
+  step: number
+  side: Side
+  type: ActionType
+  heroId: number
+  heroName: string
+  reason: string
+  engine: string
+  style: DraftStyleInfo | null
+  shortlist: AiDraftCandidate[]
+}
+
 /** AI 一手的候选之一，服务端已按整队评分从高到低排序 */
 export interface AiDraftCandidate {
   heroId: number
@@ -319,7 +340,7 @@ export interface AiDraftResult {
   heroName: string
   reason: string
   engine: 'deepseek' | 'rules'
-  style: { key: string; label: string; summary: string } | null
+  style: DraftStyleInfo | null
   shortlist?: AiDraftCandidate[]
   error?: string
 }

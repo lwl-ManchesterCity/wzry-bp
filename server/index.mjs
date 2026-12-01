@@ -582,7 +582,8 @@ app.post('/api/ai-draft', async (request, response) => {
       actions.filter((action) => action.side === target && action.type === 'pick').map((action) => Number(action.heroId))
     const myPicks = picksOf(side)
     const oppSide = side === 'blue' ? 'red' : 'blue'
-    const oppPicks = picksOf(oppSide)
+    // 巅峰对决双方秘密选人：对手已选对 AI 不可见，不能拿来算针对与候选
+    const oppPicks = currentGame?.isPeak ? [] : picksOf(oppSide)
 
     const gameNumber = Number(currentGame?.number) || 1
     const step = actions.length

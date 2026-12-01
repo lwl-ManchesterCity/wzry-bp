@@ -86,6 +86,23 @@ describe('人机模式撤销', () => {
     expect(draft.currentGame.value.actions).toHaveLength(1)
   })
 
+  it('巅峰对决人类先选满 5 人后把选择权交给 AI 方', () => {
+    const draft = setup('ai', 'blue', true)
+    for (let id = 1; id <= 5; id += 1) draft.confirmHero(id)
+    expect(draft.error.value).toBe('')
+    expect(draft.peakSide.value).toBe('red')
+    expect(draft.aiTurn.value).toBe(true)
+  })
+
+  it('巅峰对决 AI 先选满 5 人后交还人类，人类选满即完成', () => {
+    const draft = setup('ai', 'red', true)
+    for (let id = 1; id <= 5; id += 1) draft.confirmHero(id)
+    expect(draft.peakSide.value).toBe('red')
+    for (let id = 6; id <= 10; id += 1) draft.confirmHero(id)
+    expect(draft.error.value).toBe('')
+    expect(draft.complete.value).toBe(true)
+  })
+
   it('双人对战仍是一手一撤', () => {
     const draft = setup('human')
     fourBans(draft)
