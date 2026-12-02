@@ -105,6 +105,14 @@ export function parseSeriesSave(raw: string | null): SeriesSave | null {
   const manualLanes = data.manualLanes
   if (!isObject(manualLanes) || !isLaneMap(manualLanes.blue) || !isLaneMap(manualLanes.red)) return null
 
+  const current = data.currentGame
+  const previous = data.previousGames
+  // 局号必须连续：第 N 局前面正好有 N-1 局归档，否则是拼错的存档
+  if (current.number !== previous.length + 1) return null
+  if (previous.some((item, index) => item.number !== index + 1 || item.isPeak)) return null
+  // 巅峰对决只可能出现在 BO7 第 7 局
+  if (current.isPeak !== (Number(data.settings.format) === 7 && Number(current.number) === 7)) return null
+
   return {
     version: SERIES_STATE_VERSION,
     savedAt: typeof data.savedAt === 'string' ? data.savedAt : '',

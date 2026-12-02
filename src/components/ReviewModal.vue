@@ -20,7 +20,7 @@ import {
   X,
 } from 'lucide-vue-next'
 import heroesData from '../data/heroes.json'
-import type { AiTurnRecord, DraftReview, Hero, SeriesSnapshot, StatsBasis, StructureFinding, SynergyBasis } from '../types'
+import type { AiDraftCandidate, AiTurnRecord, DraftReview, Hero, SeriesSnapshot, StatsBasis, StructureFinding, SynergyBasis } from '../types'
 import RadarChart from './RadarChart.vue'
 
 const props = defineProps<{
@@ -81,6 +81,28 @@ const aiHistoryGames = computed(() => {
       return { gameNumber, turns }
     })
 })
+
+/** 模型选中的是候选里的第几名；不在候选里（兜底落子）返回 0 */
+function chosenRank(record: AiTurnRecord) {
+  const index = record.shortlist.findIndex((cand) => cand.heroId === record.heroId)
+  return index < 0 ? 0 : index + 1
+}
+
+function scoreGap(record: AiTurnRecord) {
+  const top = record.shortlist[0]
+  const chosen = record.shortlist.find((cand) => cand.heroId === record.heroId)
+  return top && chosen ? Math.max(0, top.score - chosen.score) : 0
+}
+
+/** 候选的关键依据：选人给「凑成哪五人」，禁人给「禁后对手损失」 */
+function planText(cand: AiDraftCandidate) {
+  if (cand.banImpact !== null) {
+    const target = cand.banTarget?.length ? `，对手原本能凑成 ${cand.banTarget.join('、')}` : ''
+    return `禁后对手整队 −${cand.banImpact}${target}`
+  }
+  if (cand.lineup?.length) return `凑成 ${cand.lineup.join('、')}`
+  return ''
+}
 
 const teamSections = computed(() => {
   if (!review.value) return []
@@ -609,6 +631,12 @@ onUnmounted(() => {
                   <span class="ai-history-cands">{{ turn.shortlist.length }} 候选</span>
                 </summary>
                 <div v-if="turn.shortlist.length" class="ai-history-candidates">
+                  <div class="ai-history-caption">
+                    共 {{ turn.shortlist.length }} 个候选
+                    <template v-if="chosenRank(turn)">
+                      · AI 选中第 {{ chosenRank(turn) }}<template v-if="scoreGap(turn)">，比最高分低 {{ scoreGap(turn) }}</template>
+                    </template>
+                  </div>
                   <div
                     v-for="(cand, index) in turn.shortlist"
                     :key="cand.heroId"
@@ -620,7 +648,10 @@ onUnmounted(() => {
                     <b>{{ cand.name }}</b>
                     <span class="ai-history-lane">{{ cand.lane }}</span>
                     <span class="ai-history-score">{{ cand.score }}</span>
-                    <p :title="cand.reasons.join('；')">{{ cand.reasons.join('；') }}</p>
+                    <div class="ai-history-cand-body">
+                      <span v-if="planText(cand)" class="ai-history-plan" :title="planText(cand)">{{ planText(cand) }}</span>
+                      <span v-if="cand.reasons.length" class="ai-history-reasons" :title="cand.reasons.join('；')">{{ cand.reasons.join('；') }}</span>
+                    </div>
                   </div>
                 </div>
                 <p v-else class="ai-history-empty">这一手没有候选依据（规则兜底或超时落子）</p>

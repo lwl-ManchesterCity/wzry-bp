@@ -41,6 +41,16 @@ async function flush() {
   await nextTick()
 }
 
+/** 存档校验只要求归档局号连续且非巅峰；测试里不用把六局真打完 */
+function archivedGames(count: number) {
+  return Array.from({ length: count }, (_, index) => ({
+    number: index + 1,
+    isPeak: false,
+    actions: [],
+    completedAt: '2026-12-01T00:00:00.000Z',
+  }))
+}
+
 describe('系列赛记录持久化', () => {
   it('落子后自动写入本机存档', async () => {
     const draft = useDraft(heroes)
@@ -74,6 +84,7 @@ describe('系列赛记录持久化', () => {
   it('AI 逐手历史随存档保留，撤销后清掉没发生过的记录', async () => {
     const draft = useDraft(heroes)
     draft.settings.opponent = 'ai'
+    draft.previousGames.value = archivedGames(6)
     draft.currentGame.value = createGame(7, 7)
     draft.confirmHero(1)
     draft.recordAiTurn({
@@ -126,6 +137,7 @@ describe('系列赛记录持久化', () => {
     const first = useDraft(heroes)
     first.settings.opponent = 'ai'
     first.settings.humanSide = 'blue'
+    first.previousGames.value = archivedGames(6)
     first.currentGame.value = createGame(7, 7)
     for (let id = 1; id <= 5; id += 1) {
       addAction(
@@ -141,6 +153,23 @@ describe('系列赛记录持久化', () => {
     const restored = useDraft(heroes)
     expect(restored.peakSide.value).toBe('red')
     expect(restored.aiTurn.value).toBe(true)
+  })
+
+  it('本机存储不可写时提示记录未保存，对局照常推进', async () => {
+    ;(globalThis as any).window.localStorage.setItem = () => { throw new Error('quota exceeded') }
+    const draft = useDraft(heroes)
+    draft.confirmHero(1)
+    await flush()
+    expect(draft.storageError.value).toBe(true)
+    expect(draft.currentGame.value.actions).toHaveLength(1)
+  })
+
+  it('重开本局只在确认后清空，并返回是否真的清了', async () => {
+    const draft = useDraft(heroes)
+    expect(draft.resetCurrentGame()).toBe(false)
+    draft.confirmHero(1)
+    expect(draft.resetCurrentGame()).toBe(true)
+    expect(draft.currentGame.value.actions).toHaveLength(0)
   })
 
   it('新建系列赛会清空进度与 AI 历史', async () => {

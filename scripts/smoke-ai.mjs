@@ -17,7 +17,8 @@ const filled = () => page.evaluate(() => {
 })
 
 try {
-  await page.goto(process.env.APP_URL || 'http://127.0.0.1:3001/', { waitUntil: 'networkidle' })
+  // 默认打开发服务器（5190），验的是当前源码；要验构建产物可设 APP_URL=http://127.0.0.1:3001/
+  await page.goto(process.env.APP_URL || 'http://127.0.0.1:5190/', { waitUntil: 'networkidle' })
   await page.locator('.setup-screen').waitFor()
 
   // 选「挑战 AI」，执蓝先手

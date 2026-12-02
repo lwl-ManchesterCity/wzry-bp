@@ -58,6 +58,8 @@ try {
     // 主流程：复盘必须带出组合协同与结构区块，缺了说明协同数据没接上
     await page.locator('.generate-review').click()
     await page.locator('.verdict-card').waitFor({ timeout: 120000 })
+    // 依据在第三层折叠里，先展开再核对
+    await page.locator('.evidence-fold > summary').click()
     await page.locator('.synergy-basis').waitFor({ timeout: 15000 })
     const structureRows = await page.locator('.struct-metrics').count()
     if (structureRows !== 2) throw new Error(`组合协同区块结构指标应有 2 组，实际 ${structureRows}`)

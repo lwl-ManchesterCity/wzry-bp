@@ -91,6 +91,8 @@ export function useDraft(heroes: Hero[]) {
   })
   /** AI 每手的候选依据，随系列赛一起落盘，复盘时逐手展开 */
   const aiHistory = ref<AiTurnRecord[]>(saved?.aiHistory ?? [])
+  /** 本机存储不可写（隐私模式/配额满）时置 true，界面上提示记录只存在内存里 */
+  const storageError = ref(false)
 
   // 巅峰对决刷新恢复：如果当前操作方已经选满，交还给还缺人的一方。
   // 否则「人类已选 5 人、AI 还没开始」时刷新，peakSide 回到人类，局面会再次卡死。
@@ -138,8 +140,10 @@ export function useDraft(heroes: Hero[]) {
           manualLanes: { blue: { ...manualLanes.blue }, red: { ...manualLanes.red } },
           aiHistory: aiHistory.value,
         })))
+        storageError.value = false
       } catch {
-        // 本机不可写时不报错，对局照常进行
+        // 本机不可写时不中断对局，只把「没存上」暴露给界面
+        storageError.value = true
       }
     },
     { deep: true },
@@ -227,20 +231,26 @@ export function useDraft(heroes: Hero[]) {
       delete currentGame.value.completedAt
       if (currentGame.value.isPeak) peakSide.value = settings.humanSide
     } else {
+      const removed = currentGame.value.actions[currentGame.value.actions.length - 1]
       undoLastAction(currentGame.value)
+      // 巅峰对决：撤销后把操作权交回被撤那一手的一方，
+      // 否则先选满自动交权后撤销，会停在已选满的对面，看起来像轮错了人
+      if (currentGame.value.isPeak && removed) peakSide.value = removed.side
     }
     pruneAiHistory(currentGame.value.number, currentGame.value.actions.length)
     selectedHeroId.value = null
     error.value = ''
   }
 
+  /** 返回是否真的清空了：用户点取消或本来就没操作时为 false */
   function resetCurrentGame() {
-    if (!currentGame.value.actions.length) return
-    if (!window.confirm('仅清空当前小局的 BP 操作，是否继续？')) return
+    if (!currentGame.value.actions.length) return false
+    if (!window.confirm('仅清空当前小局的 BP 操作，是否继续？')) return false
     const number = currentGame.value.number
     currentGame.value = createGame(number, settings.format)
     pruneAiHistory(number, 0)
     clearTransientState()
+    return true
   }
 
   function nextGame() {
@@ -322,6 +332,7 @@ export function useDraft(heroes: Hero[]) {
     currentGame,
     aiHistory,
     recordAiTurn,
+    storageError,
     blueName,
     redName,
     selectedHeroId,

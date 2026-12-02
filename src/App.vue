@@ -33,6 +33,7 @@ const {
   previousGames,
   currentGame,
   aiHistory,
+  storageError,
   blueName,
   redName,
   selectedHeroId,
@@ -178,14 +179,25 @@ function hasAnyProgress() {
   return previousGames.value.length > 0 || currentGame.value.actions.length > 0
 }
 
+/** 清掉上一手的 AI 结论；本局思路（style）还成立时保留 */
+function clearAiDecision() {
+  aiNote.value = ''
+  aiShortlist.value = []
+  aiChosenId.value = 0
+}
+
+/** 换局/重开/换系列赛后，上一局的思路也已失效，连 style 一起清 */
+function clearAiPanel() {
+  clearAiDecision()
+  aiStyle.value = null
+}
+
 // 开场页改任何设置都意味着换一局，已有进度需要确认
 function handleSetupChange(patch: Partial<SeriesSettings>) {
   if (hasAnyProgress() && !window.confirm('修改对局设置会清空当前系列赛，是否继续？')) return
   Object.assign(settings, patch)
   resetSeries()
-  aiNote.value = ''
-  aiShortlist.value = []
-  aiChosenId.value = 0
+  clearAiPanel()
 }
 
 function startDraft() {
@@ -203,10 +215,7 @@ function startDraft() {
     redName.value = '红色方'
   }
   resetSeries()
-  aiNote.value = ''
-  aiStyle.value = null
-  aiShortlist.value = []
-  aiChosenId.value = 0
+  clearAiPanel()
   screen.value = 'draft'
 }
 
@@ -214,27 +223,24 @@ function backToSetup() {
   if (hasAnyProgress() && !window.confirm('返回设置会清空当前系列赛，是否继续？')) return
   cancelAi()
   resetSeries()
-  aiNote.value = ''
-  aiStyle.value = null
-  aiShortlist.value = []
-  aiChosenId.value = 0
+  clearAiPanel()
   screen.value = 'lobby'
 }
 
 function handleUndo() {
   undo()
-  aiNote.value = ''
-  aiShortlist.value = []
-  aiChosenId.value = 0
+  clearAiDecision()
 }
 
 // 进入下一局后上一局的 AI 依据已失效，留着会误导成这局的决策
 function handleNextGame() {
   nextGame()
-  aiNote.value = ''
-  aiStyle.value = null
-  aiShortlist.value = []
-  aiChosenId.value = 0
+  clearAiPanel()
+}
+
+// 重开本局只在真的清空后清面板；用户点取消时保持原样
+function handleResetCurrentGame() {
+  if (resetCurrentGame()) clearAiPanel()
 }
 
 watch(
@@ -248,7 +254,9 @@ watch(
 
 function requestResetSeries() {
   const hasProgress = previousGames.value.length > 0 || currentGame.value.actions.length > 0
-  if (!hasProgress || window.confirm('将清空全部小局记录并新建系列赛，是否继续？')) resetSeries()
+  if (hasProgress && !window.confirm('将清空全部小局记录并新建系列赛，是否继续？')) return
+  resetSeries()
+  clearAiPanel()
 }
 
 function openReview() {
@@ -316,6 +324,7 @@ onMounted(async () => {
       </div>
 
       <div class="topbar-actions">
+        <span v-if="storageError" class="storage-warn" title="浏览器存储不可用，刷新会丢失当前系列赛；请用右侧导出 JSON 留存"><i />记录未保存</span>
         <span class="ai-status" :class="{ configured: aiConfigured }" :title="aiModel"><i />DeepSeek {{ aiConfigured ? '已配置' : '待配置' }}</span>
         <button class="icon-button" title="导出 BP 记录" @click="exportSeries"><Download :size="18" /></button>
         <button class="setup-back" title="返回对局设置" @click="backToSetup"><Settings2 :size="15" />设置</button>
@@ -360,7 +369,7 @@ onMounted(async () => {
           <span v-if="!complete" class="phase-type-pill">{{ phaseMeta }}</span>
           <div class="phase-actions">
             <button :disabled="!currentGame.actions.length" title="撤销上一步" @click="handleUndo"><ChevronLeft :size="16" />撤销</button>
-            <button :disabled="!currentGame.actions.length" title="重置当前小局" @click="resetCurrentGame"><RotateCcw :size="15" />重开本局</button>
+            <button :disabled="!currentGame.actions.length" title="重置当前小局" @click="handleResetCurrentGame"><RotateCcw :size="15" />重开本局</button>
           </div>
         </header>
 

@@ -103,6 +103,15 @@ describe('人机模式撤销', () => {
     expect(draft.complete.value).toBe(true)
   })
 
+  it('双人巅峰对决撤销后把操作权交回被撤的一方', () => {
+    const draft = setup('human', 'blue', true)
+    for (let id = 1; id <= 5; id += 1) draft.confirmHero(id)
+    expect(draft.peakSide.value).toBe('red')
+    draft.undo()
+    expect(draft.currentGame.value.actions).toHaveLength(4)
+    expect(draft.peakSide.value).toBe('blue')
+  })
+
   it('双人对战仍是一手一撤', () => {
     const draft = setup('human')
     fourBans(draft)

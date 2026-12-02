@@ -1,7 +1,7 @@
 # wzry-bp 交接说明（给接手的 agent）
 
 > 目的：你读完就能独立开工，不需要回头问原作者。
-> 结论先给：**HEAD `7b07265`（BO7 人机路径、系列赛持久化、复盘 AI 逐手历史）与远端同步，工作区干净，155 项测试全绿、`npm run build` 通过。动手前必读第 4 节（算法口径）与第 6 节（工作规矩），然后从第 8 节挑活干。**
+> 结论先给：**HEAD `7b07265` 与远端同步；工作区有一批未提交修复（重置面板清理、巅峰撤销交权、复盘历史补全、存储失败提示、存档一致性校验），159 项测试全绿、`npm run build` 通过。动手前必读第 4 节（算法口径）与第 6 节（工作规矩），然后从第 8 节挑活干。**
 
 ---
 
@@ -13,10 +13,10 @@
 |---|---|
 | 位置 | `/Users/lwl/Documents/wzry-bp`（目录名就叫 wzry-bp，代码直接铺在根目录） |
 | 仓库 | `https://github.com/lwl-ManchesterCity/wzry-bp.git`，分支 `main` |
-| 当前 HEAD | `7b07265`，与 `origin/main` 同步，工作区干净 |
+| 当前 HEAD | `7b07265`，与 `origin/main` 同步；工作区有未提交修复，见第 2 节 |
 | 技术栈 | Vue 3 + TS + Vite（前端）／Express（`server/`）／Vitest |
 | Node | 需要 ≥ 22.9（启动用了 `--env-file-if-exists`），本机实测 `v22.23.1` |
-| 规模 | 210 个 git 跟踪文件，源码约 6900 行（src/server/shared，不含 data/*.json 与测试），133 英雄 + 133 头像，14 个测试文件 / 155 项测试 |
+| 规模 | 210 个 git 跟踪文件，源码约 6900 行（src/server/shared，不含 data/*.json 与测试），133 英雄 + 133 头像，14 个测试文件 / 159 项测试 |
 
 **跑起来：**
 
@@ -24,13 +24,13 @@
 cd /Users/lwl/Documents/wzry-bp
 npm install          # node_modules 已就绪，通常不用重装
 npm run dev          # 同时起 vite(5190) 和 API(3001)
-npm test             # 155 项单元测试，约 3 秒
+npm test             # 159 项单元测试，约 3 秒
 npm run build        # vue-tsc -b && vite build，含类型检查
 ```
 
 **密钥**：`.env` 里有 `DEEPSEEK_API_KEY` / `DEEPSEEK_BASE_URL` / `DEEPSEEK_MODEL` / `PORT`，已被 `.gitignore` 挡住。没有密钥时 BP 照常能玩，AI 对手会自动退回本地规则引擎代打；只有复盘的模型解释会降级。**绝不把 key 写进给原作者的命令行**（他会整行粘回来），探测时自己从 `.env` 读。
 
-**只有三个接口**，全在 `server/index.mjs`：`GET /api/health`（:65）、`POST /api/ai-draft`（AI 禁选一手，:567）、`POST /api/review`（复盘，:718）。
+**只有三个接口**，全在 `server/index.mjs`：`GET /api/health`（:65）、`POST /api/ai-draft`（AI 禁选一手，:567）、`POST /api/review`（复盘，:719）。
 
 **⚠️ 关于路径的一条重要提醒**：这个项目早前从 `/Users/lwl/WorkBuddy/2026-11-06-14-35-48` 整体迁过来（同卷 `mv`，git 历史完整）。任何指向 `WorkBuddy/2026-11-06-14-35-48` 的路径或记忆**都是旧的**，一律以 `/Users/lwl/Documents/wzry-bp` 为准。不要在两处同时开发。
 
@@ -38,11 +38,18 @@ npm run build        # vue-tsc -b && vite build，含类型检查
 
 ## 2. 当前状态：先看这一节
 
-- HEAD `7b07265` 已推送，与 `origin/main` 一致，**工作区干净**。这批改动：
+- HEAD `7b07265` 已推送，与 `origin/main` 一致。**工作区有一批未提交修复（2026-12-02，等作者确认）**：
+  - 重置面板清理：`新建系列赛` / `重开本局` 后清空 AI 理由、思路与候选池；`resetCurrentGame` 返回是否真的清空。
+  - 双人巅峰对决撤销后把 `peakSide` 交回被撤那一手的一方，不再停在已选满的对面。
+  - 复盘「AI 选人历史」补上候选的五人方案 / 禁用收益与「选中第 N、分差」摘要。
+  - localStorage 不可写时顶栏提示「记录未保存」，不再静默丢记录。
+  - 存档校验补局号连续性与巅峰局标记，拼错的存档整份丢弃。
+  - `smoke-ai` 默认改打 5190（源码），`smoke-ui` 复盘检查先展开依据折叠层；测试 159 项。
+- 已推送的上一批（`7b07265`）：
   - **P1 BO7 人机完整路径**：巅峰对决先选满的一方在 `useDraft.confirmHero` 里交还选择权，修复人机执蓝时第 7 局人类选满后 AI 永远轮不到的卡死；未揭晓前服务端不读对手已选、界面不显示 AI 候选依据（见第 4 节⑪）。
   - **P3 记录持久化**：新增 `src/engine/series-storage.ts`，`useDraft` 深监听整份系列赛落盘到 localStorage 的 `wzry-bp-series-state`；刷新自动续局，存档解析失败按新系列赛处理。巅峰对决恢复到「人类已选满、AI 未开始」时会把选择权交还 AI，刷新不会重新卡死。
   - **P2 复盘补 AI 选人历史**：每手 `AiTurnRecord`（候选池 + 选中 + 理由 + 引擎）随系列赛存档；复盘弹窗底部「AI 选人历史」按局逐手展开，没配密钥也能看。撤销/重开本局会清掉对应记录。
-- 基线绿（2026-12-01 实跑，不是沿用旧结论）：`npm test` → **14 个测试文件、155 项全过**；`npm run build` → 通过。
+- 基线绿（2026-12-02 实跑，不是沿用旧结论）：`npm test` → **14 个测试文件、159 项全过**；`npm run build` → 通过。`npm run test:ui` / `test:ai` 也通过（默认打 5190）。
 - 最近三批工作：`fb306e4` 前端架构优化（拆分 App.vue、收敛重复/死代码、缓存英雄 Map、CSS 收敛到设计令牌）；`b840c07` 复盘硬约束自动纠正 + AI 选人补全对手应对 + 分路灵活指派；`7b07265` 见上。
 
 **改任何东西之前先记住这两条命令：`npm test` 和 `npm run build`。改完必须都绿，绿了才算完。**
@@ -63,7 +70,7 @@ shared/            前后端共用纯函数（无 DOM、无 Node API）
   styles.mjs       六种执教思路 + 按系列赛序号轮转 + seededUnit 抖动
         ↓
 server/            所有"算"的部分
-  index.mjs          唯一入口：三接口 + 事实块拼装 + prompt + 复盘校验/纠正   842 行
+  index.mjs          唯一入口：三接口 + 事实块拼装 + prompt + 复盘校验/纠正   843 行
   synergy.mjs        组合协同推导 + 阵容结构聚合 deriveCombos/analyzeTeam/summarizeStructure
   matchup.mjs        五轴对局模型 + 逐路对位
   composition.mjs    体系闭环度（七环节）+ 胜利路径 + 版本强度策略 + 复盘一致性校验/纠正   503 行
@@ -89,8 +96,8 @@ src/               前端
 | `server/index.mjs:379` `buildMatchupBlock()` | 把分析结果拼成给模型的事实块，每块带 `factKey` |
 | `server/index.mjs:531` `collectFactKeys()` | 白名单：模型只能引用这里面的编号 |
 | `server/index.mjs:567` `/api/ai-draft` | AI 禁选，systemPrompt 在 :658 |
-| `server/index.mjs:718` `/api/review` | 复盘主流程，systemPrompt 在 :750 |
-| `server/index.mjs:816-819` | 复盘流水线：`normalizeReview` → `repairReviewConsistency`（硬纠正）→ `checkVerdictConsistency`（软标记） |
+| `server/index.mjs:719` `/api/review` | 复盘主流程，systemPrompt 在 :751 |
+| `server/index.mjs:817-820` | 复盘流水线：`normalizeReview` → `repairReviewConsistency`（硬纠正）→ `checkVerdictConsistency`（软标记） |
 | `server/synergy.mjs:363` `summarizeStructure()` | 阵容结构聚合，所有阈值的数据源 |
 | `server/composition.mjs:247` `judgeComposition()` | 七环节判定，返回 `{passed, total, tier, checks, missing, paths}` |
 | `server/composition.mjs:122` `judgeWinPaths()` | 三条胜利路径判 open/contested/blocked |
@@ -138,7 +145,7 @@ src/               前端
 对手只露出几手时，按残缺阵容评分会漏掉他后续最佳应对。复用 Ban 侧补全机器：`inferOpponentStyle` 推断对手体系 → `buildLineups` 补满五人 → 拿那套阵容评估我方整套。对手五手已齐则不再推演，直接按其现有阵容评分。
 
 **⑨ 复盘硬约束自动纠正（`repairReviewConsistency`，`b840c07`）。**
-流水线 `normalizeReview → repairReviewConsistency → checkVerdictConsistency`（`index.mjs:816-819`）。模型违反硬约束时**按程序事实自动改**，不再只挂标记：版本强度违反③时移出 keyFactors / 改写「版本占优」措辞；胜负倾向跟随体系提示（`closure.hint.active` 优先于 `paths.side`），必要时翻转并镜像百分比。`review.repairs` 记纠正项（前端绿色块），`checkVerdictConsistency` 的软标记只留**未自动纠正**的出入。
+流水线 `normalizeReview → repairReviewConsistency → checkVerdictConsistency`（`index.mjs:817-820`）。模型违反硬约束时**按程序事实自动改**，不再只挂标记：版本强度违反③时移出 keyFactors / 改写「版本占优」措辞；胜负倾向跟随体系提示（`closure.hint.active` 优先于 `paths.side`），必要时翻转并镜像百分比。`review.repairs` 记纠正项（前端绿色块），`checkVerdictConsistency` 的软标记只留**未自动纠正**的出入。
 
 **⑩ 其它标定。**
 - avoid 重复惩罚：pick 减 **26**（≈补位候选第 1/2 名 adjusted 分差的 p90，整队尺度；14 翻不过鬼谷子这类约 25 分领先），ban 减 4（`ai-draft.mjs:377`）。
@@ -232,4 +239,4 @@ src/               前端
 
 ## 10. 一句话总结
 
-**这是个「数据口径比代码结构重要」的项目。** 代码量不大，但每个阈值后面都有一局真实复盘的争论或一次实测扫描。你要改的是口径和展示，不是架构。动手前跑 `npm test` 确认 155 项绿，动手后跑同样的命令确认还是绿的，交付前 `npm run build` 也要绿。
+**这是个「数据口径比代码结构重要」的项目。** 代码量不大，但每个阈值后面都有一局真实复盘的争论或一次实测扫描。你要改的是口径和展示，不是架构。动手前跑 `npm test` 确认 159 项绿，动手后跑同样的命令确认还是绿的，交付前 `npm run build` 也要绿。

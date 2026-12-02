@@ -92,6 +92,23 @@ describe('系列赛存档', () => {
     expect(parseSeriesSave(JSON.stringify({ ...save, manualLanes: { blue: {}, red: null } }))).toBeNull()
   })
 
+  it('局号/巅峰局标记与赛制对不上的存档整份丢弃', () => {
+    const previous = { ...game, number: 1 }
+    const current = { ...game, number: 2 }
+    const valid = buildSeriesSave(input({ previousGames: [previous], currentGame: current }))
+    expect(parseSeriesSave(JSON.stringify(valid))).not.toBeNull()
+
+    // 当前局号跳号
+    const skipped = buildSeriesSave(input({ previousGames: [previous], currentGame: { ...current, number: 3 } }))
+    expect(parseSeriesSave(JSON.stringify(skipped))).toBeNull()
+    // 归档局号不连续
+    const gap = buildSeriesSave(input({ previousGames: [{ ...previous, number: 2 }], currentGame: current }))
+    expect(parseSeriesSave(JSON.stringify(gap))).toBeNull()
+    // 第 2 局不可能是巅峰对决
+    const peak = buildSeriesSave(input({ previousGames: [previous], currentGame: { ...current, isPeak: true } }))
+    expect(parseSeriesSave(JSON.stringify(peak))).toBeNull()
+  })
+
   it('AI 历史里单条损坏只丢那一条，其余照常恢复', () => {
     const save = buildSeriesSave(input())
     const broken = { ...save, aiHistory: [save.aiHistory[0], { gameNumber: 'x' }] }
