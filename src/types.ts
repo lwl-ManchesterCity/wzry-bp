@@ -335,12 +335,20 @@ export interface AiDraftCandidate {
   banTarget: string[] | null
 }
 
+/** 系列赛排期：最强体系留在第几局（BO1 不排期时为空） */
+export interface SeriesPlanInfo {
+  gameNumber: number
+  lastGame: number
+  strongestLabel: string
+}
+
 export interface AiDraftResult {
   heroId: number
   heroName: string
   reason: string
   engine: 'deepseek' | 'rules'
   style: DraftStyleInfo | null
+  seriesPlan?: SeriesPlanInfo | null
   shortlist?: AiDraftCandidate[]
   error?: string
 }

@@ -1620,6 +1620,11 @@ h1, h2, h3, h4 { margin: 0; }
   background: rgba(var(--ban-rgb), .1);
   cursor: default;
 }
+.ai-style-chip.plan {
+  margin-left: 0;
+  color: var(--pick); border-color: rgba(var(--green-rgb), .32);
+  background: rgba(var(--green-rgb), .1);
+}
 .ai-note-text { flex: 1 1 auto; min-width: 0; }
 .ai-cand-toggle {
   flex: 0 0 auto; display: inline-flex; align-items: center; gap: 3px;
@@ -1903,4 +1908,119 @@ h1, h2, h3, h4 { margin: 0; }
   margin-left: 7px; padding: 1px 6px; border-radius: 999px;
   border: 1px solid rgba(var(--red-rgb), .3); color: var(--red-2);
   font-size: 9px; font-weight: 500; vertical-align: middle;
+}
+
+/* ---------- 移动端：窄屏单列、页面整体滚动 ---------- */
+@media (max-width: 900px) {
+  html, body { min-width: 0; height: auto; overflow-x: hidden; overflow-y: auto; }
+  .app-shell { height: auto; min-height: 100vh; overflow: visible; }
+
+  /* 顶栏与阶段条：换行，隐藏次要信息 */
+  .topbar { flex: 0 0 auto; height: auto; padding: 8px 10px; gap: 8px; flex-wrap: wrap; }
+  .brand { min-width: 0; gap: 8px; }
+  .brand-text > span { display: none; }
+  .ai-status { display: none; }
+  .topbar-actions { gap: 6px; margin-left: auto; }
+  .topbar-controls { order: 3; width: 100%; }
+  .draft-config { flex-wrap: wrap; gap: 6px; }
+  .setup-back, .new-series { padding-inline: 8px; font-size: 10px; }
+  .match-ribbon { flex: 0 0 auto; height: auto; padding: 6px 10px; flex-wrap: wrap; gap: 4px 10px; }
+
+  /* 主区单列：双方阵容条在上，中央操作区在下 */
+  .draft-layout { display: flex; flex-direction: column; gap: 8px; padding: 8px 8px 0; max-width: none; overflow: visible; }
+  .team-panel { height: auto; opacity: 1; }
+  .team-panel.red { order: 2; }
+  .draft-center { order: 3; height: auto; overflow: visible; }
+
+  /* 阵容条压成一行：五个头像 + 禁用行 */
+  .team-header { display: flex; align-items: center; gap: 8px; padding: 8px 10px 6px; }
+  .team-identity { margin-bottom: 0; flex: 0 0 auto; }
+  .team-side-label { display: none; }
+  .team-name { flex: 1 1 auto; min-width: 0; font-size: 14px; padding: 0; }
+  .team-caption { margin-top: 0; flex: 0 0 auto; gap: 6px; }
+  .lane-coverage { display: none; }
+  .privacy-notice { margin: 0 8px 6px; padding: 6px; }
+  .pick-list {
+    flex: 0 0 auto; padding: 0 8px 8px;
+    grid-template-rows: none; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px;
+  }
+  .pick-slot { min-height: 0; aspect-ratio: 1 / 1.12; }
+  .pick-avatar { inset: 0; width: 100%; min-width: 0; mask-image: none; object-position: center 18%; }
+  .pick-gradient { background: linear-gradient(180deg, transparent 42%, rgba(8, 18, 48, .9)); }
+  .pick-meta { padding: 0 3px 3px; align-items: center; justify-content: flex-end; }
+  .pick-meta strong { font-size: 9px; text-align: center; text-shadow: 0 1px 3px rgba(0, 0, 0, .85); }
+  .pick-meta > span:last-child, .pick-index { display: none; }
+  .slot-number, .slot-empty { font-size: 9px; }
+  .ban-section { padding: 6px 8px 8px; }
+  .ban-slot { height: 22px; }
+  .used-section { padding: 6px 8px 8px; }
+
+  /* 中央：英雄池随页面滚动，确认栏吸底 */
+  .phase-header { flex: 0 0 auto; min-height: 0; padding: 8px 10px; gap: 8px; flex-wrap: wrap; }
+  .phase-mode-icon { width: 30px; height: 30px; flex-basis: 30px; }
+  .phase-copy h1 { font-size: 13px; white-space: normal; }
+  .phase-type-pill { display: none; }
+  .phase-actions { margin-left: auto; }
+  .phase-actions button { height: 28px; padding: 0 8px; font-size: 10px; }
+  .stage-track { flex: 0 0 auto; padding: 7px 10px; gap: 6px; }
+  .stage-item span { display: none; }
+  .peak-selector { flex: 0 0 auto; padding: 6px 10px; flex-wrap: wrap; }
+  .hero-pool { flex: 0 0 auto; padding: 0 8px 8px; }
+  .pool-mode-banner { flex: 0 0 auto; margin: 0 -8px 6px; padding: 0 8px; }
+  .pool-toolbar { flex-wrap: wrap; gap: 6px; }
+  .search-box { flex: 1 1 100%; height: 32px; }
+  .filter-row { flex-wrap: wrap; }
+  .lane-filter { display: none; }
+  .hero-grid {
+    flex: 0 0 auto; max-height: none; overflow: visible; mask-image: none;
+    grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; padding: 8px 0 4px;
+  }
+  .action-dock { position: sticky; bottom: 0; z-index: 6; flex: 0 0 auto; min-height: 56px; padding: 6px 10px; gap: 8px; }
+  .confirm-action { min-width: 104px; height: 38px; }
+  .selected-tag { display: none; }
+  .complete-actions { flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+  .complete-actions button { height: 34px; padding: 0 10px; }
+
+  /* 分路排布与系列赛记录 */
+  .lineup-board { padding: 10px 8px 8px; }
+  .lineup-column-head, .lineup-row { grid-template-columns: 1fr 40px 1fr; }
+  .lineup-hero img { flex-basis: 26px; width: 26px; height: 26px; }
+  .lineup-hero-meta span { display: none; }
+  .lineup-hint { display: none; }
+  .series-history { display: none; }
+
+  /* 复盘弹窗：铺满屏幕、正文滚动 */
+  .modal-backdrop { padding: 0; align-items: stretch; }
+  .review-modal { width: 100%; max-height: 100vh; border-radius: 0; border: 0; }
+  .review-header { flex: 0 0 auto; height: auto; padding: 10px 12px; gap: 8px; }
+  .review-title h2 { font-size: 15px; }
+  .review-header-meta { gap: 8px; }
+  .review-body { padding: 12px; }
+  .review-intro { min-height: 0; padding: 12px 4px; }
+  .verdict-main { grid-template-columns: 1fr; gap: 10px; text-align: center; }
+  .win-team, .win-team.red { flex-direction: row; justify-content: center; }
+  .team-review-grid, .review-columns, .matchup-grid, .key-factors ul { grid-template-columns: 1fr; }
+  .axis-row { grid-template-columns: 58px 1fr 46px 40px; gap: 6px; }
+  .lane-row { grid-template-columns: 36px 1fr 14px 1fr 40px; gap: 4px; font-size: 10px; }
+  .ai-history-cand { grid-template-columns: 16px 20px minmax(48px, 72px) 34px 1fr; gap: 5px; }
+  .ai-history-lane { display: none; }
+
+  /* 开场页：单列、可滚动 */
+  .setup-screen { height: auto; min-height: 100vh; overflow: visible; padding: 14px 14px 18px; }
+  .setup-main { justify-content: flex-start; gap: 16px; }
+  .setup-heading h1 { font-size: 24px; }
+  .opponent-grid { grid-template-columns: 1fr; gap: 10px; }
+  .opponent-card { min-height: 0; padding: 16px; gap: 12px; flex-wrap: wrap; }
+  .opponent-icon { flex-basis: 40px; width: 40px; height: 40px; }
+  .opponent-copy { padding-right: 0; }
+  .opponent-tag { position: static; flex-basis: 100%; align-self: flex-start; }
+  .rule-field { flex: 1 1 100%; }
+  .setup-footer { flex-direction: column; align-items: stretch; gap: 10px; padding-top: 12px; }
+  .start-draft { width: 100%; justify-content: center; }
+}
+
+@media (max-width: 560px) {
+  .hero-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .pick-meta strong { font-size: 8px; }
+  .setup-heading h1 { font-size: 21px; }
 }

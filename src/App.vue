@@ -62,7 +62,7 @@ const {
   lineupPayload,
   exportSeries,
 } = draft
-const { aiThinking, aiNote, aiStyle, aiShortlist, aiChosenId, runAiTurn, cancelAi } = useAiTurn(heroes, draft)
+const { aiThinking, aiNote, aiStyle, aiSeriesPlan, aiShortlist, aiChosenId, runAiTurn, cancelAi } = useAiTurn(heroes, draft)
 
 const screen = ref<'lobby' | 'draft'>('lobby')
 const reviewOpen = ref(false)
@@ -186,10 +186,11 @@ function clearAiDecision() {
   aiChosenId.value = 0
 }
 
-/** 换局/重开/换系列赛后，上一局的思路也已失效，连 style 一起清 */
+/** 换局/重开/换系列赛后，上一局的思路与排期也已失效，连 style 一起清 */
 function clearAiPanel() {
   clearAiDecision()
   aiStyle.value = null
+  aiSeriesPlan.value = null
 }
 
 // 开场页改任何设置都意味着换一局，已有进度需要确认
@@ -405,7 +406,8 @@ onMounted(async () => {
         <AiCandidatePanel
           v-if="isAiGame && (!currentGame.isPeak || peakRevealed)"
           :note="aiNote"
-          :style="aiStyle"
+          :ai-style="aiStyle"
+          :series-plan="aiSeriesPlan"
           :shortlist="aiShortlist"
           :chosen-id="aiChosenId"
           :side="aiSide"

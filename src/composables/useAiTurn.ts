@@ -1,6 +1,6 @@
 import { ref } from 'vue'
 import type { useDraft } from './useDraft'
-import type { AiDraftCandidate, AiDraftResult, Hero } from '../types'
+import type { AiDraftCandidate, AiDraftResult, Hero, SeriesPlanInfo } from '../types'
 
 type Draft = ReturnType<typeof useDraft>
 
@@ -14,6 +14,8 @@ export function useAiTurn(heroes: Hero[], draft: Draft) {
   const aiNote = ref('')
   /** AI 本局思路，由服务端按系列赛种子与局号决定 */
   const aiStyle = ref<{ key: string; label: string; summary: string } | null>(null)
+  /** 系列赛排期：最强体系留在第几局（BO1 不排期时为空） */
+  const aiSeriesPlan = ref<SeriesPlanInfo | null>(null)
   /** 上一手的候选池（服务端已按整队评分排序），用于说明 AI 为什么选这个 */
   const aiShortlist = ref<AiDraftCandidate[]>([])
   const aiChosenId = ref(0)
@@ -65,6 +67,7 @@ export function useAiTurn(heroes: Hero[], draft: Draft) {
 
       aiNote.value = result.reason || ''
       if (result.style) aiStyle.value = result.style
+      aiSeriesPlan.value = result.seriesPlan ?? null
       // 候选池原样来自服务端：已按整队评分排序，含每人的五人方案或禁用收益
       aiShortlist.value = Array.isArray(result.shortlist) ? result.shortlist : []
       aiChosenId.value = Number(result.heroId)
@@ -133,5 +136,5 @@ export function useAiTurn(heroes: Hero[], draft: Draft) {
     }
   }
 
-  return { aiThinking, aiNote, aiStyle, aiShortlist, aiChosenId, runAiTurn, cancelAi }
+  return { aiThinking, aiNote, aiStyle, aiSeriesPlan, aiShortlist, aiChosenId, runAiTurn, cancelAi }
 }

@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { Bot, ChevronDown } from 'lucide-vue-next'
-import type { AiDraftCandidate, Hero, Side } from '../types'
+import type { AiDraftCandidate, Hero, SeriesPlanInfo, Side } from '../types'
 
 const props = defineProps<{
   note: string
-  style: { key: string; label: string; summary: string } | null
+  // 不能叫 style：那是 Vue 的保留属性，编译器会按样式走 normalizeStyle，null 会变成 undefined
+  aiStyle: { key: string; label: string; summary: string } | null
+  seriesPlan: SeriesPlanInfo | null
   shortlist: AiDraftCandidate[]
   chosenId: number
   side: Side
@@ -16,6 +18,15 @@ const props = defineProps<{
 const heroMap = new Map(props.heroes.map((hero) => [hero.id, hero]))
 const candOpen = ref(false)
 const avatarOf = (heroId: number) => heroMap.get(heroId)?.avatar || ''
+
+// 系列赛排期：最后一局之前是「留一手」，最后一局是放出最强体系
+const planText = computed(() => {
+  const plan = props.seriesPlan
+  if (!plan) return ''
+  return plan.gameNumber >= plan.lastGame
+    ? `决胜局 · ${plan.strongestLabel}`
+    : `藏招 · 留「${plan.strongestLabel}」到第 ${plan.lastGame} 局`
+})
 
 // 候选池按整队评分排过序，名次差与分差能说明模型有没有偏离程序给出的最优解
 const chosenRank = computed(() => {
@@ -64,7 +75,8 @@ const isDuplicatePlan = (index: number) => {
     >
       候选依据 {{ shortlist.length }}<ChevronDown :size="11" />
     </button>
-    <span v-if="style" class="ai-style-chip" :title="style.summary">本局思路 · {{ style.label }}</span>
+    <span v-if="aiStyle" class="ai-style-chip" :title="aiStyle.summary">本局思路 · {{ aiStyle.label }}</span>
+    <span v-if="planText" class="ai-style-chip plan" title="系列赛排期：最强体系留到最后一局，其余局按序号轮转">{{ planText }}</span>
   </div>
 
   <div v-if="candOpen && shortlist.length" class="ai-cand-panel" :class="side">

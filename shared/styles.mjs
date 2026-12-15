@@ -143,6 +143,52 @@ export function styleForGame(seed, gameNumber = 1, seriesIndex = null) {
   return DRAFT_STYLES[(((base + offset) % count) + count) % count]
 }
 
+/**
+ * 系列赛思路排期（藏招）：把最强体系留到最后一局。
+ *
+ * rankedKeys 是实测的思路上限排序（最强在前，见 server/style-ranking.mjs），不是拍出来的。
+ * 规则：
+ * - BO1 不排期：只有一局，仍按系列赛序号轮转，保证每场系列赛换打法；
+ * - 最后一局（BO3/BO5 的决胜局、BO7 第 7 局巅峰对决）用最强体系；
+ * - 之前的常规局保持现有轮转顺序，轮转里撞到最强体系就让位，改用还没用过的次强思路补位。
+ *   BO7 常规局有 6 局、可用只有 5 种，必然有一种重复，取名次最高且不与上一局相同的那个；
+ * - 相邻两局一定不同，最强体系在最后一局之前不会出现。
+ * 没有实测排序时退回纯轮转（planned=false），行为与 styleForGame 一致。
+ */
+export function planSeriesStyles({ format = 1, seed = 'default', seriesIndex = null, rankedKeys = [] } = {}) {
+  const games = Number(format) || 1
+  const rotation = (gameNumber) => styleForGame(seed, gameNumber, seriesIndex)
+  const strongest = STYLE_BY_KEY.get(rankedKeys[0]) || null
+  if (games <= 1 || !strongest) {
+    return {
+      styles: Array.from({ length: games }, (_, index) => rotation(index + 1)),
+      planned: false,
+      strongest: null,
+      lastGame: games,
+    }
+  }
+
+  const others = rankedKeys.slice(1).map((key) => STYLE_BY_KEY.get(key)).filter(Boolean)
+  // BO7 第 7 局是巅峰对决：常规局 6 局；BO3/BO5 的最后一局就是决胜局
+  const regularCount = games === 7 ? 6 : games - 1
+  const used = new Set()
+  const styles = []
+  for (let game = 1; game <= regularCount; game += 1) {
+    const previous = styles[styles.length - 1]
+    let style = rotation(game)
+    if (style.key === strongest.key || used.has(style.key)) {
+      style = others.find((item) => !used.has(item.key))
+        || others.find((item) => item.key !== previous?.key)
+        || others[0]
+        || strongest
+    }
+    used.add(style.key)
+    styles.push(style)
+  }
+  styles.push(strongest)
+  return { styles, planned: true, strongest, lastGame: games }
+}
+
 /** 局面里任何一处变化都会让噪声变，但同样的输入永远得到同样的结果，便于测试与复盘 */
 export function seededUnit(seed, ...parts) {
   const text = [seed ?? 'default', ...parts].join('|')
