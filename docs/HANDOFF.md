@@ -1,7 +1,7 @@
 # wzry-bp 交接说明（给接手的 agent）
 
 > 目的：你读完就能独立开工，不需要回头问原作者。
-> 结论先给：**最新代码提交 `464b727` 与远端同步；工作区有一批未提交改动（复盘流水线拆分、最小 CI、P0 藏招、P4 移动端），191 项测试全绿、`npm run build` 通过。动手前必读第 4 节（算法口径）与第 6 节（工作规矩），然后从第 8 节挑活干。**
+> 结论先给：**最新代码提交 `5c4a08c`（复盘流水线可单测、最小 CI、系列赛藏招、移动端）与远端同步，工作区干净，191 项测试全绿、`npm run build` 通过。动手前必读第 4 节（算法口径）与第 6 节（工作规矩），然后从第 8 节挑活干。**
 
 ---
 
@@ -13,10 +13,10 @@
 |---|---|
 | 位置 | `/Users/lwl/Documents/wzry-bp`（目录名就叫 wzry-bp，代码直接铺在根目录） |
 | 仓库 | `https://github.com/lwl-ManchesterCity/wzry-bp.git`，分支 `main` |
-| 最新代码提交 | `464b727`，与 `origin/main` 同步；工作区有未提交改动，见第 2 节 |
+| 最新代码提交 | `5c4a08c`，与 `origin/main` 同步，工作区干净 |
 | 技术栈 | Vue 3 + TS + Vite（前端）／Express（`server/`）／Vitest |
 | Node | 需要 ≥ 22.9（启动用了 `--env-file-if-exists`），本机实测 `v22.23.1` |
-| 规模 | 215 个文件（210 已跟踪 + 5 个新增未提交），源码约 7100 行（src/server/shared，不含 data/*.json、测试与 CSS），133 英雄 + 133 头像，16 个测试文件 / 191 项测试 |
+| 规模 | 215 个 git 跟踪文件，源码约 7100 行（src/server/shared，不含 data/*.json、测试与 CSS），133 英雄 + 133 头像，16 个测试文件 / 191 项测试 |
 
 **跑起来：**
 
@@ -38,7 +38,7 @@ npm run build        # vue-tsc -b && vite build，含类型检查
 
 ## 2. 当前状态：先看这一节
 
-- 最新代码提交 `464b727` 已推送，与 `origin/main` 一致。**工作区有一批未提交改动（2026-12-15，等作者确认）**：
+- 最新代码提交 `5c4a08c` 已推送，与 `origin/main` 一致，**工作区干净**。这批改动（2026-12-15）：
   - **复盘流水线拆成纯函数**：新增 `server/review-pipeline.mjs`（`parseModelJson` / `normalizeReview` / `buildMatchupBlock` / `buildSynergyBlock` / `collectFactKeys` / `buildSynergyBasis` + `runReviewPipeline` 串起 normalize → repair → consistency），`index.mjs` 843→513 行。搬迁前后逐字节比对一致（函数体逐行相同 + 真实分析输入输出全等），新增 `tests/review-pipeline.test.ts` 22 项。
   - **最小 CI**：`.github/workflows/ci.yml`，push / PR 到 main 跑 `npm ci` + `npm test` + `npm run build`（Node 22）。
   - **P0 藏招（思路排期）**：`shared/styles.mjs` 的 `planSeriesStyles` + `server/style-ranking.mjs` 的 `measureStyleRanking`；最强体系留到最后一局，界面在 AI 理由行显示「藏招 · 留「X」到第 N 局」（见第 4 节⑫）。英雄层「留人」按实测结论仍不做。
@@ -52,7 +52,7 @@ npm run build        # vue-tsc -b && vite build，含类型检查
   - `smoke-ai` 默认改打 5190（源码），`smoke-ui` 复盘检查先展开依据折叠层。
 - 更早一批（`7b07265`）：P1 BO7 人机完整路径、P3 系列赛持久化、P2 复盘 AI 逐手历史（见第 4 节⑪）。
 - 基线绿（2026-12-15 实跑，不是沿用旧结论）：`npm test` → **16 个测试文件、191 项全过**；`npm run build` → 通过。`npm run test:ui` / `test:ai` 也通过（默认打 5190）。
-- 最近三批工作：`7b07265` BO7 人机完整路径 + 系列赛持久化 + 复盘 AI 逐手历史；`1fae20d` 见上；`464b727` 文档同步。
+- 最近三批工作：`1fae20d` 重置面板清理、巅峰撤销交权、复盘历史补全、存档校验；`464b727` 文档同步；`5c4a08c` 见上。
 
 **改任何东西之前先记住这两条命令：`npm test` 和 `npm run build`。改完必须都绿，绿了才算完。**
 
