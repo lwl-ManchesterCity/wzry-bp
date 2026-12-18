@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest'
 import { toCandidateView } from '../server/candidate-view.mjs'
 
 describe('toCandidateView', () => {
-  it('按整队评分从高到低排序', () => {
+  it('保持服务端给的名次，不按评分重排（第 1 个是规则首选）', () => {
+    // 规则首选的评分可能比同方案的成员略低（灵活度加成不同），重排会让界面名次和交给模型的名单对不上
     const view = toCandidateView([
-      { id: 1, name: 'A', score: 40 },
-      { id: 2, name: 'B', score: 130 },
+      { id: 1, name: 'A', score: 225.4 },
+      { id: 2, name: 'B', score: 229.8 },
       { id: 3, name: 'C', score: 88 },
     ])
-    expect(view.map((item) => item.name)).toEqual(['B', 'C', 'A'])
+    expect(view.map((item) => item.name)).toEqual(['A', 'B', 'C'])
   })
 
   it('选人模式取整队五人名单，禁人字段留空', () => {

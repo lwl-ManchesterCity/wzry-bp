@@ -88,10 +88,11 @@ function chosenRank(record: AiTurnRecord) {
   return index < 0 ? 0 : index + 1
 }
 
+/** 选中项比规则首选（候选第 1 个）高多少：正数高、负数低，按显示用的四舍五入分计算 */
 function scoreGap(record: AiTurnRecord) {
   const top = record.shortlist[0]
   const chosen = record.shortlist.find((cand) => cand.heroId === record.heroId)
-  return top && chosen ? Math.max(0, top.score - chosen.score) : 0
+  return top && chosen ? Math.round(chosen.score) - Math.round(top.score) : 0
 }
 
 /** 候选的关键依据：选人给「凑成哪五人」，禁人给「禁后对手损失」 */
@@ -634,7 +635,7 @@ onUnmounted(() => {
                   <div class="ai-history-caption">
                     共 {{ turn.shortlist.length }} 个候选
                     <template v-if="chosenRank(turn)">
-                      · AI 选中第 {{ chosenRank(turn) }}<template v-if="scoreGap(turn)">，比最高分低 {{ scoreGap(turn) }}</template>
+                      · AI 选中第 {{ chosenRank(turn) }}<template v-if="scoreGap(turn) < 0">，比规则首选低 {{ -scoreGap(turn) }}</template><template v-else-if="scoreGap(turn) > 0">，比规则首选高 {{ scoreGap(turn) }}</template>
                     </template>
                   </div>
                   <div

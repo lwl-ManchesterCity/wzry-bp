@@ -5,10 +5,11 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createSynergyEngine } from './synergy.mjs'
 import { createMatchupModel } from './matchup.mjs'
-import { buildDecisionContext, createDraftAdvisor } from './ai-draft.mjs'
+import { buildDecisionContext, createDraftAdvisor, MODEL_TEMPERATURE, modelMenu } from './ai-draft.mjs'
 import { createMetaModel } from './meta-strength.mjs'
 import { judgeComposition, compareComposition, metaUsagePolicy } from './composition.mjs'
 import { toCandidateView } from './candidate-view.mjs'
+import { callModelJson } from './model-call.mjs'
 import { measureStyleRanking } from './style-ranking.mjs'
 import {
   buildMatchupBlock,
@@ -312,10 +313,10 @@ app.post('/api/ai-draft', async (request, response) => {
     // 未配置密钥时仍可对战，只是由规则引擎直接落子
     if (!apiKey()) return response.json(ruleChoice)
 
-    // 只把整队评分前5交给模型：避免它挑中第8名这类组合不成型的差候选还编造理由（UI 候选池仍显示全部）
+    // 交给模型的是规则引擎前 5 里、与第 1 名分差在闸门以内的候选（见 ai-draft.mjs 的 MODEL_CHOICE_GAP）：
+    // 候选括号里带整队评分 / 禁后损失，模型看着数选；超出闸门的是更弱的方案，不给它（UI 候选池仍显示全部）
     // 候选顺序按种子打散：模型有「优先选第一条」的倾向，固定顺序等于固定答案
-    const ordered = candidates
-      .slice(0, 5)
+    const ordered = modelMenu(candidates, type)
       .map((item) => ({ item, key: seededUnit(String(seed ?? 'default'), 'order', step, item.id) }))
       .sort((a, b) => a.key - b.key)
       .map((entry) => entry.item)
@@ -345,35 +346,38 @@ ${decision}
 4. 组合协同与阵容补强——能与已选英雄组成成型体系，并补上前排、开团、保护、控制或伤害类型；
 5. 不要禁掉我方自己急需的英雄。
 候选顺序是打散的，不代表推荐度，别默认选第 1 条。
+括号里的整队评分（禁用时是「禁后对手整队评分下降」）是程序比较过所有五人方案的结果：数值明显更高的优先，数值相近时再按上面的优先级取舍，不要凭单个英雄的版本强度否决整队方案。
 heroId 必须原样复制候选列表里给出的编号，绝不能自己编造；heroName 与之一致。
 理由必须具体，点出协同关系或补强点，不超过 40 字，不要空话。
 只输出一个 JSON 对象：{"heroId": 数字, "heroName": "候选里的英雄名", "reason": "简短理由"}`
 
-    const llmResponse = await fetch(`${baseUrl()}/chat/completions`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${apiKey()}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+    // 上游失败（网络中断、超过时限、非 2xx）一律回落规则首选。以前这里直接 await fetch，
+    // 上游一抛错就被路由的 catch 兜成 500，前端拿不到选择只能随机落子
+    const payload = await callModelJson({
+      url: `${baseUrl()}/chat/completions`,
+      key: apiKey(),
+      label: 'AI 决策',
+      timeoutMs: 20000,
+      body: {
         model: model(),
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: `请给出第 ${ordinal} 手${type === 'ban' ? '禁用' : '选择'}。` },
         ],
-        temperature: 0.95,
+        temperature: MODEL_TEMPERATURE,
         // 最坏 JSON（80 字理由）≈160 token，200 裕量太薄易截断→静默退回规则；400 留足裕量
         max_tokens: 400,
         response_format: { type: 'json_object' },
-      }),
-      signal: AbortSignal.timeout(20000),
+      },
     })
 
-    const payload = await llmResponse.json().catch(() => null)
     const content = payload?.choices?.[0]?.message?.content
-    if (!llmResponse.ok || !content) return response.json(ruleChoice)
+    if (!content) return response.json(ruleChoice)
 
     const parsed = parseModelJson(content)
     if (!parsed) return response.json(ruleChoice)
 
-    // 模型只能从交给它的前5候选里挑，越界一律回落到规则首选，避免选出零前排的离谱阵容
+    // 模型只能从交给它的候选里挑（闸门以内），越界一律回落到规则首选，避免选出零前排的离谱阵容
     const chosenId = Number(parsed?.heroId)
     const chosenName = String(parsed?.heroName || '').trim()
     const matched = ordered.find((item) => item.id === chosenId)

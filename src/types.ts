@@ -320,7 +320,7 @@ export interface AiTurnRecord {
   shortlist: AiDraftCandidate[]
 }
 
-/** AI 一手的候选之一，服务端已按整队评分从高到低排序 */
+/** AI 一手的候选之一，服务端已按规则引擎名次排序：第 1 个是规则首选 */
 export interface AiDraftCandidate {
   heroId: number
   name: string

@@ -1,7 +1,7 @@
 # wzry-bp 交接说明（给接手的 agent）
 
 > 目的：你读完就能独立开工，不需要回头问原作者。
-> 结论先给：**最新代码提交 `5c4a08c`（复盘流水线可单测、最小 CI、系列赛藏招、移动端）与远端同步，工作区干净，191 项测试全绿、`npm run build` 通过。动手前必读第 4 节（算法口径）与第 6 节（工作规矩），然后从第 8 节挑活干。**
+> 结论先给：**最新代码提交 `5c4a08c`（复盘流水线可单测、最小 CI、系列赛藏招、移动端）与远端同步；工作区有一批未提交改动（模型取舍闸门 + 候选名次口径统一 + 上游失败回落规则首选，见第 2 节），等作者确认后提交。205 项测试全绿、`npm run build` 通过。动手前必读第 4 节（算法口径）与第 6 节（工作规矩），然后从第 8 节挑活干。**
 
 ---
 
@@ -13,10 +13,10 @@
 |---|---|
 | 位置 | `/Users/lwl/Documents/wzry-bp`（目录名就叫 wzry-bp，代码直接铺在根目录） |
 | 仓库 | `https://github.com/lwl-ManchesterCity/wzry-bp.git`，分支 `main` |
-| 最新代码提交 | `5c4a08c`，与 `origin/main` 同步，工作区干净 |
+| 最新代码提交 | `5c4a08c`，与 `origin/main` 同步；工作区有一批未提交改动（2026-12-16，见第 2 节） |
 | 技术栈 | Vue 3 + TS + Vite（前端）／Express（`server/`）／Vitest |
 | Node | 需要 ≥ 22.9（启动用了 `--env-file-if-exists`），本机实测 `v22.23.1` |
-| 规模 | 215 个 git 跟踪文件，源码约 7100 行（src/server/shared，不含 data/*.json、测试与 CSS），133 英雄 + 133 头像，16 个测试文件 / 191 项测试 |
+| 规模 | 215 个 git 跟踪文件，源码约 7200 行（src/server/shared，不含 data/*.json、测试与 CSS），133 英雄 + 133 头像，18 个测试文件 / 205 项测试 |
 
 **跑起来：**
 
@@ -24,13 +24,13 @@
 cd /Users/lwl/Documents/wzry-bp
 npm install          # node_modules 已就绪，通常不用重装
 npm run dev          # 同时起 vite(5190) 和 API(3001)
-npm test             # 191 项单元测试，约 3 秒
+npm test             # 205 项单元测试，约 3 秒
 npm run build        # vue-tsc -b && vite build，含类型检查
 ```
 
 **密钥**：`.env` 里有 `DEEPSEEK_API_KEY` / `DEEPSEEK_BASE_URL` / `DEEPSEEK_MODEL` / `PORT`，已被 `.gitignore` 挡住。没有密钥时 BP 照常能玩，AI 对手会自动退回本地规则引擎代打；只有复盘的模型解释会降级。**绝不把 key 写进给原作者的命令行**（他会整行粘回来），探测时自己从 `.env` 读。
 
-**只有三个接口**，全在 `server/index.mjs`：`GET /api/health`（:74）、`POST /api/ai-draft`（AI 禁选一手，:235）、`POST /api/review`（复盘，:398）。
+**只有三个接口**，全在 `server/index.mjs`：`GET /api/health`（:74）、`POST /api/ai-draft`（AI 禁选一手，:236）、`POST /api/review`（复盘，:402）。
 
 **⚠️ 关于路径的一条重要提醒**：这个项目早前从 `/Users/lwl/WorkBuddy/2026-11-06-14-35-48` 整体迁过来（同卷 `mv`，git 历史完整）。任何指向 `WorkBuddy/2026-11-06-14-35-48` 的路径或记忆**都是旧的**，一律以 `/Users/lwl/Documents/wzry-bp` 为准。不要在两处同时开发。
 
@@ -38,7 +38,13 @@ npm run build        # vue-tsc -b && vite build，含类型检查
 
 ## 2. 当前状态：先看这一节
 
-- 最新代码提交 `5c4a08c` 已推送，与 `origin/main` 一致，**工作区干净**。这批改动（2026-12-15）：
+- **工作区未提交的一批（2026-12-16 / 18，等作者确认）——模型取舍闸门 + 候选名次口径统一 + 上游失败回落规则首选：**
+  - 起因：作者认为「最大问题还是模型的选人」。实测 14 局 140 次真实决策，模型只有 24/70 次选中最高分；同种子对照，接模型后 AI 最终阵容低 10.8 / 27.7 / 16.8 分（版本答案 / 强开团 / 运营推进）。根因：提示词里没有整队评分，模型只能看「版本强度高」这类标签；前 5 名里混着低 30 分的候选且照单全收；temperature 0.95。
+  - 改法：`server/ai-draft.mjs` 的候选文案带「整队评分 / 禁后对手整队评分下降」，新增 `modelMenu`（只把规则首选 `MODEL_CHOICE_GAP`=3.3 分以内的候选交给模型）与 `MODEL_TEMPERATURE`=0.5，`server/index.mjs` 改用它们。界面：`toCandidateView` 不再按 score 重排，候选列表保持服务端名次（第 1 个是规则首选），文案改成「比规则首选高/低 N」。标定见第 4 节⑬。
+  - 改后同种子重跑：让分 ≥10 的选人 8/70 → 0/70，显示名次超过 5 的情况 9 次 → 0 次，AI 最终阵容 185.8 / 217.9 / 240.9（不接模型 189.3 / 221.6 / 235.6）。
+  - 测试：新增 `tests/ai-draft-guard.test.ts` 9 项；`tests/candidate-view.test.ts` 第一项改为「保持服务端名次」。
+  - **上游失败回落规则首选（2026-12-18，作者确认后做）**：以前路由里直接 `await fetch`，网络中断 / 超过 20 秒的异常被兜成 500，前端拿不到选择只能随机落子。新增 `server/model-call.mjs` 的 `callModelJson`（网络中断 / 超过时限 / 非 2xx / 返回非 JSON 一律返回 null，并写一行服务端日志），`/api/ai-draft` 拿到 null 就回落规则首选。实测：上游连接被拒、连得上但 20 秒不应答，接口都返回 200 + 规则首选；新增 `tests/model-call.test.ts` 5 项。
+- 上一批 `5c4a08c` 已推送，与 `origin/main` 一致。这批改动（2026-12-15）：
   - **复盘流水线拆成纯函数**：新增 `server/review-pipeline.mjs`（`parseModelJson` / `normalizeReview` / `buildMatchupBlock` / `buildSynergyBlock` / `collectFactKeys` / `buildSynergyBasis` + `runReviewPipeline` 串起 normalize → repair → consistency），`index.mjs` 843→513 行。搬迁前后逐字节比对一致（函数体逐行相同 + 真实分析输入输出全等），新增 `tests/review-pipeline.test.ts` 22 项。
   - **最小 CI**：`.github/workflows/ci.yml`，push / PR 到 main 跑 `npm ci` + `npm test` + `npm run build`（Node 22）。
   - **P0 藏招（思路排期）**：`shared/styles.mjs` 的 `planSeriesStyles` + `server/style-ranking.mjs` 的 `measureStyleRanking`；最强体系留到最后一局，界面在 AI 理由行显示「藏招 · 留「X」到第 N 局」（见第 4 节⑫）。英雄层「留人」按实测结论仍不做。
@@ -51,8 +57,8 @@ npm run build        # vue-tsc -b && vite build，含类型检查
   - localStorage 不可写时顶栏提示「记录未保存」；存档校验补局号连续性与巅峰局标记。
   - `smoke-ai` 默认改打 5190（源码），`smoke-ui` 复盘检查先展开依据折叠层。
 - 更早一批（`7b07265`）：P1 BO7 人机完整路径、P3 系列赛持久化、P2 复盘 AI 逐手历史（见第 4 节⑪）。
-- 基线绿（2026-12-15 实跑，不是沿用旧结论）：`npm test` → **16 个测试文件、191 项全过**；`npm run build` → 通过。`npm run test:ui` / `test:ai` 也通过（默认打 5190）。
-- 最近三批工作：`1fae20d` 重置面板清理、巅峰撤销交权、复盘历史补全、存档校验；`464b727` 文档同步；`5c4a08c` 见上。
+- 基线绿（2026-12-18 实跑，含工作区未提交改动，不是沿用旧结论）：`npm test` → **18 个测试文件、205 项全过**（机器空闲时约 3 秒）；`npm run build` → 通过；`npm run test:ai` / `test:ui` 在 12-16 那批改动后也通过（默认打 5190）。
+- 最近几批工作：未提交的「模型取舍闸门 + 名次口径」；`1fae20d` 重置面板清理、巅峰撤销交权、复盘历史补全、存档校验；`464b727` 文档同步；`5c4a08c` 见下。
 
 **改任何东西之前先记住这两条命令：`npm test` 和 `npm run build`。改完必须都绿，绿了才算完。**
 
@@ -72,14 +78,15 @@ shared/            前后端共用纯函数（无 DOM、无 Node API）
   styles.mjs       六种执教思路 + 按系列赛序号轮转 + planSeriesStyles 系列赛排期 + seededUnit 抖动
         ↓
 server/            所有"算"的部分
-  index.mjs          唯一入口：三接口 + 数据装载 + prompt + 调流水线   513 行
+  index.mjs          唯一入口：三接口 + 数据装载 + prompt + 调流水线   517 行
   synergy.mjs        组合协同推导 + 阵容结构聚合 deriveCombos/analyzeTeam/summarizeStructure
   matchup.mjs        五轴对局模型 + 逐路对位
   composition.mjs    体系闭环度（七环节）+ 胜利路径 + 版本强度策略 + 复盘一致性校验/纠正   503 行
   meta-strength.mjs  版本强度（出场×胜率 → 0-100 分，T0-T3）
   team-planner.mjs   整队规划：束搜索构造五人阵容 + 打分 + planPicks/planBans   479 行
-  ai-draft.mjs       AI 单步禁选：evaluate/rank 调 team-planner 定名次，再交给模型   426 行
-  candidate-view.mjs 把 AI 候选池转成界面可读结构（排序/去重/标注命中）
+  ai-draft.mjs       AI 单步禁选：evaluate/rank 调 team-planner 定名次，再交给模型；候选文案带评分、modelMenu 闸门   462 行
+  candidate-view.mjs 把 AI 候选池转成界面可读结构（保持服务端名次 / 去重 / 标注命中）
+  model-call.mjs    调模型要 JSON：上游失败一律返回 null 并留日志，不抛异常   53 行
   review-pipeline.mjs 复盘流水线与事实块拼装（纯函数，可单测）：parseModelJson / normalizeReview / buildMatchupBlock / collectFactKeys / runReviewPipeline   378 行
   style-ranking.mjs  思路上限实测：全英雄池最佳五人整队分排序，决定系列赛排期里的「最强体系」   15 行
         ↓
@@ -100,8 +107,9 @@ src/               前端
 | `server/review-pipeline.mjs:200` `buildMatchupBlock()` | 把分析结果拼成给模型的事实块，每块带 `factKey` |
 | `server/review-pipeline.mjs:352` `collectFactKeys()` | 白名单：模型只能引用这里面的编号 |
 | `server/review-pipeline.mjs:117` `runReviewPipeline()` | 复盘流水线：`normalizeReview` → `repairReviewConsistency`（硬纠正）→ `checkVerdictConsistency`（软标记） |
-| `server/index.mjs:235` `/api/ai-draft` | AI 禁选，systemPrompt 在 :337 |
-| `server/index.mjs:398` `/api/review` | 复盘主流程，systemPrompt 在 :430 |
+| `server/index.mjs:236` `/api/ai-draft` | AI 禁选，systemPrompt 在 :338；上游调用在 :356（`callModelJson`，失败回落规则首选） |
+| `server/index.mjs:402` `/api/review` | 复盘主流程，systemPrompt 在 :434 |
+| `server/ai-draft.mjs:455` `modelMenu()` | 交给模型的候选：规则首选 `MODEL_CHOICE_GAP`（:444）以内；候选文案在 `buildDecisionContext`（:403），见第 4 节⑬ |
 | `server/synergy.mjs:363` `summarizeStructure()` | 阵容结构聚合，所有阈值的数据源 |
 | `server/composition.mjs:247` `judgeComposition()` | 七环节判定，返回 `{passed, total, tier, checks, missing, paths}` |
 | `server/composition.mjs:122` `judgeWinPaths()` | 三条胜利路径判 open/contested/blocked |
@@ -161,6 +169,16 @@ src/               前端
 **⑫ 系列赛思路排期（藏招，2026-12-15）。**
 「最强体系」是量出来的，不是拍的：`server/style-ranking.mjs` 启动时用全英雄池量每种思路能凑出的最佳五人整队分（束搜索 width 12 / perLane 8，种子固定 `series-plan`，约 100ms），当前数据下 **运营推进 250.0 > 强开团 227.7 > 抓单切入 224.5 > 保核心 210.7 > 版本答案 204.1 > 针对性 190.1**（换种子只有最强一档分值微动，排序不变；测试里钉了最强/最弱，数据变了要重新量）。排期规则（`shared/styles.mjs` 的 `planSeriesStyles`）：BO1 不排期；最后一局（BO3/BO5 的决胜局、BO7 第 7 局巅峰对决）用最强体系；之前的常规局保持现有轮转顺序，轮转撞到最强体系就让位给还没用过的次强思路；相邻两局一定不同，最强体系在最后一局之前不出现（BO7 常规六局只有五种可用，必然有一种重复，取名次最高且不与上一局相同的）。响应里的 `seriesPlan` 让界面显示「藏招 · 留「X」到第 N 局」。**英雄层「留人」仍不做**：实测软罚首抢 0/18 变化、硬留核心 15/18 局阵容降级，没有胜负模型时代价无法用数据约束。
 
+**⑬ 模型取舍的闸门与候选事实（2026-12-16）。**
+选人这一步以前没按「程序算事实」走：提示词里每条候选只有分路和定性理由，没有整队评分，模型只能看「版本强度高」这类单英雄标签；规则引擎前 5 名里第 5 名比第 1 名中位低 4.1 分、p90 低 30 分，且选哪个都照单全收。实测同一局面重复问 8 次：补打野时首选嫦娥 206.8 一次没选，裴擒虎 176 选了 7 次。
+- **候选带事实**：`buildDecisionContext` 每条候选先给数——选人「整队评分 X」，禁人「禁后对手整队评分下降 X」。
+- **闸门 `MODEL_CHOICE_GAP = 3.3`**：只把规则首选 3.3 分以内的候选交给模型（选人看整队评分，禁人看禁后损失，同一尺度）。3.3 的来历：同一套最佳方案的候选之间只差「灵活度加成」1.1×出现次数（`planPicks`），成员之间最多差 3 档 = 3.3；20 个种子 × 执蓝/执红的 308 个同方案样本实测最大值正是 3.3。对照（闸门内随机挑，各 40 局）：不设闸门 AI 最终阵容 159.9，2–8 分各档 177–184（噪声内分不出高低），规则首选 188.5——所以取有明确含义的 3.3，它不是曲线上的最优点。
+- **`MODEL_TEMPERATURE = 0.5`**：带评分后 0.5 与 0.95 都跟着评分走（6 个固定局面各问 8 次，全部选在最高分或同分的候选里）；差别只在同分档内的稳定性——0.95 时一个局面出现 3 种选择，0.5 最多 2 种，56 次调用全部有效。选得准是「带上评分」带来的，不是降温带来的。
+- **改后实测**（同种子 14 局）：让分 ≥10 的选人 8/70 → 0/70；AI 最终阵容 185.8 / 217.9 / 240.9，不接模型 189.3 / 221.6 / 235.6（改前 178.5 / 193.9 / 218.8）。
+- 界面口径：`toCandidateView` 保持服务端名次（第 1 个是规则首选），别再按 score 重排——重排会显示「AI 选中第 8」，其实模型只在服务端给的前几名里挑。
+
+**别把评分从候选文案里拿掉，别把 temperature 调回 0.95。**
+
 ---
 
 ## 5. 真实踩过的坑（照着这个避）
@@ -180,9 +198,14 @@ src/               前端
 | 版本强度算出来和直觉相反 | 以为某阵容版本占优，实算 58:74，因为对手拿了 T0 曹操(93)/沈梦溪(84) | 别用印象判断强弱，先跑分析脚本看 `scoreOf` 实际分值；0 场是「无样本」不是「弱」 |
 | BO7 第 7 局人类先选满后卡死 | `peakSide` 只在 AI 选满后切回人类；人类先选满时没人交权，AI 永远轮不到 | 先选满的一方在 `confirmHero` 里交还选择权（第 4 节⑪） |
 | 组件 prop 叫 `style` 时拿到 `undefined` | `style` 是 Vue 保留属性，编译器按样式走 `normalizeStyle`，`null` 变成 `undefined`，数组/字符串还会被改写；每次开局都有一条 dev 警告 | 组件 prop 不要叫 `style`（改成 `aiStyle`），其余保留名（`class`/`key`/`ref`）同理 |
+| 模型放着高 30 分的方案不选 | 提示词里没有评分，模型只能看「版本强度高」这类标签；前 5 名里混着低 30 分的候选，选哪个都照单全收 | 候选先给整队评分 / 禁后损失，只把规则首选 3.3 分以内的交给模型（第 4 节⑬） |
+| 界面显示「AI 选中第 8」 | 服务端按 adjusted 取前 5 给模型，界面又按 score 重排，两套名次对不上 | 候选列表保持服务端名次，第 1 个就是规则首选 |
+| 上游一抖，AI 就落莫名其妙的英雄 | 路由直接 `await fetch`，网络中断 / 超时的异常被兜成 500，前端拿不到选择只能随机落子（12-16 对照重跑时 140 次全是 500） | 上游调用统一走 `callModelJson`（失败返回 null），路由回落规则首选；遇到 500 先 `curl` 直连看是不是网络瞬断 |
 | 改了代码 live 响应却没变 | `node --watch` 监听进程是改代码前起的，跑的还是旧逻辑 | 验证前确认进程真加载了新代码（看响应有没有新字段），必要时按 PID 重启 |
 
 **环境坑：** 跑测试看到 exit code 143，那是主动 kill 旧进程的信号，不是测试失败。
+
+**测试对机器负载敏感：** `tests/ai-draft-variety.test.ts` 的「同一局面同一种子必得同一结果」要跑 10 次完整禁人推演，空闲时约 2.7 秒；机器被别的任务占满（负载 8–10）时会跑到 6–7 秒。2026-12-18 已把这一项的时限显式放到 20 秒。以后遇到重测试单独红，先看 `uptime`，等机器空下来复跑，不要当成回归去改代码。
 
 ---
 
@@ -204,6 +227,8 @@ src/               前端
 - 赛季数据是快照，手动 `npm run stats:fetch` 才更新；出场不足 15 场参考价值有限
 - 五轴分值是相对量，能横向比阵容，不能跨对局纵向比
 - AI 是程序化权重（版本强度/组合协同/临场针对）+ 整队束搜索，不是真的战术板推演
+- 接模型时选人被闸门限制在规则首选 3.3 分以内（第 4 节⑬），模型基本跟着整队评分走，自由发挥只在同分档内
+- 模型 20 秒没响应或接口报错时，这一手由规则引擎代打（理由是规则理由，复盘的 AI 选人历史里标「规则」），服务端日志写一行「AI 决策：模型接口调用失败」；只有连本地服务端都没响应（前端 30 秒）才会随机兜底落子
 - 「藏招」（思路排期）已做（见第 4 节⑫）；英雄层「留人」仍未做——没有胜负模型时代价无法用数据约束，见第 8 节
 - 记录存在本机 localStorage（`wzry-bp-series-state`，约 5MB 上限）；换浏览器/清缓存会丢，跨设备仍靠导出 JSON
 - 移动端（≤900px）已适配：单列、英雄池随页面滚动、确认栏吸底、复盘铺满；分路面板的拖拽换位在触屏上未做专门处理
@@ -233,6 +258,15 @@ src/               前端
 
 **P6 · 复盘流水线可单测。** 已做（2026-12-15）：`server/review-pipeline.mjs` + `tests/review-pipeline.test.ts` 22 项，搬迁前后行为逐字节比对一致。
 
+**P7 · 模型取舍闸门。** 已做（2026-12-16，见第 4 节⑬）。
+
+**选人侧还量到、没做的（每项都要先标定再动）：**
+- 首阶段禁人完全不考虑自己：自保扣分只在已有选人时生效（`ai-draft.mjs` 的 `rank`），实测 55% 的首阶段禁人禁掉了自己当时最佳方案里的人，第二阶段只有 3%
+- 方案兑现率低：首手展示的五人方案，剩下 4 人平均只到手 1.9 人；丢失的 128 人里 78 人被对手禁走/选走，52 人是它自己改了计划
+- 没有完整方案的候选（`planPicks` 里的 `bestOverall − 26`）仍会进模型菜单
+
+**P8 · 上游失败回落规则首选。** 已做（2026-12-18）：网络中断 / 超时 / 非 2xx 不再变成 500，见第 2 节。
+
 **P5（原作者暂缓，别擅自做）· 复盘结果缓存、版本措辞的语义检测。** 这两项讨论过但明确推迟，先放着。
 
 **不建议做的：** 重写五轴模型（口径刚标定完）、换掉 factKey 机制（防幻觉核心）、给 AI 加「像人」的随机性（已做候选洗牌+同分抖动，再加不可复现）、随手调第 4 节⑦的剪枝常数。**不要**自己拍一个权重把复盘判定往「更悬殊」方向推——判定从 42:58 标到 60:40 是靠修正口径得来的，不是调系数。
@@ -249,4 +283,4 @@ src/               前端
 
 ## 10. 一句话总结
 
-**这是个「数据口径比代码结构重要」的项目。** 代码量不大，但每个阈值后面都有一局真实复盘的争论或一次实测扫描。你要改的是口径和展示，不是架构。动手前跑 `npm test` 确认 191 项绿，动手后跑同样的命令确认还是绿的，交付前 `npm run build` 也要绿。
+**这是个「数据口径比代码结构重要」的项目。** 代码量不大，但每个阈值后面都有一局真实复盘的争论或一次实测扫描。你要改的是口径和展示，不是架构。动手前跑 `npm test` 确认 205 项绿，动手后跑同样的命令确认还是绿的，交付前 `npm run build` 也要绿。

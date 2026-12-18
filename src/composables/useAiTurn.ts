@@ -16,7 +16,7 @@ export function useAiTurn(heroes: Hero[], draft: Draft) {
   const aiStyle = ref<{ key: string; label: string; summary: string } | null>(null)
   /** 系列赛排期：最强体系留在第几局（BO1 不排期时为空） */
   const aiSeriesPlan = ref<SeriesPlanInfo | null>(null)
-  /** 上一手的候选池（服务端已按整队评分排序），用于说明 AI 为什么选这个 */
+  /** 上一手的候选池（服务端已按规则引擎名次排序，第 1 个是规则首选），用于说明 AI 为什么选这个 */
   const aiShortlist = ref<AiDraftCandidate[]>([])
   const aiChosenId = ref(0)
   // 每次 AI 请求持有一个令牌，局面变化后旧响应自动作废
@@ -68,7 +68,7 @@ export function useAiTurn(heroes: Hero[], draft: Draft) {
       aiNote.value = result.reason || ''
       if (result.style) aiStyle.value = result.style
       aiSeriesPlan.value = result.seriesPlan ?? null
-      // 候选池原样来自服务端：已按整队评分排序，含每人的五人方案或禁用收益
+      // 候选池原样来自服务端：保持规则引擎名次，含每人的五人方案或禁用收益
       aiShortlist.value = Array.isArray(result.shortlist) ? result.shortlist : []
       aiChosenId.value = Number(result.heroId)
       draft.confirmHero(Number(result.heroId))

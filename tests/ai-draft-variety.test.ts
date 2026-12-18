@@ -44,6 +44,7 @@ describe('AI 每局思路轮转', () => {
 })
 
 describe('AI 不再是固定答卷', () => {
+  // 这一项要跑 10 次完整禁人推演，空闲时约 2.7 秒；默认 5 秒时限在机器繁忙或 CI 上会被挤爆。慢的是推演，不是断言
   it('同一局面同一种子必得同一结果，换种子则首禁发生变化', () => {
     const firstBan = (seed: string) => advisor.rank({
       teamPicks: [],
@@ -60,7 +61,7 @@ describe('AI 不再是固定答卷', () => {
     expect(firstBan('seed-a')).toBe(firstBan('seed-a'))
     const picks = new Set(['seed-a', 'seed-b', 'seed-c', 'seed-d', 'seed-e'].map(firstBan))
     expect(picks.size).toBeGreaterThan(1)
-  })
+  }, 20000)
 
   it('同一套阵容在不同思路下，榜首会不同', () => {
     const tops = DRAFT_STYLES.map((style) => advisor.rank({

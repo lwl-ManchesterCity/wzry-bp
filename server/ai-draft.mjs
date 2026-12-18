@@ -403,10 +403,16 @@ export function createDraftAdvisor({ heroes, heroMap, kplStats, synergyEngine, s
 export function buildDecisionContext({
   type, side, sideName, gameNumber, picks, oppPicks, candidates, banCount, style, memory,
 }) {
+  // 括号里先给程序算出来的数：选人是整队评分，禁人是禁后对手整队评分的下降值。
+  // 之前只有定性理由，模型看不到分差，实测会放着高 30 分的方案去选带「版本强度高」标签的那个
   const label = (item) => {
     const bits = []
     if (item.lane) bits.push(item.lane)
-    if (item.reasons.length) bits.push(item.reasons.join('；'))
+    if (type === 'ban') bits.push(`禁后对手整队评分下降 ${(Number(item.banImpact) || 0).toFixed(1)}`)
+    else bits.push(`整队评分 ${Number(item.score).toFixed(1)}`)
+    // 禁用收益已经在前面给过数字，理由里的原句不再重复
+    const reasons = item.reasons.filter((reason) => !(type === 'ban' && reason.startsWith('禁后对手最佳整队评分下降')))
+    if (reasons.length) bits.push(reasons.join('；'))
     // heroId 必须显式写出来，否则模型会自己编一个不存在的编号
     return `heroId ${item.id} = ${item.name}（${bits.join('，') || '常规选择'}）`
   }
@@ -419,8 +425,38 @@ export function buildDecisionContext({
     `我方已选：${picks.length ? picks.join('、') : '（尚未选人）'}`,
     `对方已选：${oppPicks.length ? oppPicks.join('、') : '（尚未选人）'}`,
     '',
-    '规则引擎已生成并比较多套五人完整阵容，再按整队结构、组合协同、对位关系与本局思路筛出以下候选（只能从中选一个，顺序不代表推荐度）：',
+    '规则引擎已生成并比较多套五人完整阵容，再按整队结构、组合协同、对位关系与本局思路筛出以下候选（括号里的数值是程序比较的结果，只能从中选一个，顺序不代表推荐度）：',
     ...candidates.map((item, index) => `${index + 1}. ${label(item)}`),
   )
   return lines.join('\n')
+}
+
+/**
+ * 模型取舍的闸门：只把与规则首选分差不超过它的候选交给模型。单位是整队分——
+ * 选人看整队评分，禁人看禁后对手整队评分的下降值，两者同一尺度。
+ *
+ * 3.3 是量出来的：同一套最佳方案的候选之间，方案分只差「灵活度加成」1.1×出现次数
+ * （team-planner.mjs 的 planPicks），成员之间最多差 3 档 = 3.3；20 个种子 × 执蓝/执红的
+ * 308 个同方案样本实测最大值正是 3.3。含义是「规则首选那套五人方案的全员都在闸门内」，
+ * 再低的就是另一套更弱的方案。对照（闸门内随机挑，各 40 局）：不设闸门 AI 最终阵容 159.9，
+ * 闸门 2–8 分各档 177–184（噪声内分不出高低），规则首选 188.5——所以取有明确含义的 3.3。
+ */
+export const MODEL_CHOICE_GAP = 3.3
+
+/**
+ * 0.5：提示词带上评分后，0.5 与 0.95 都跟着评分走（6 个固定局面各问 8 次，全部选在最高分的候选里）；
+ * 差别只在同分档内的稳定性——0.95 时同一局面出现 3 种选择，0.5 最多 2 种，56 次调用全部有效。
+ */
+export const MODEL_TEMPERATURE = 0.5
+
+const round1 = (value) => Math.round(value * 10) / 10
+
+/** 交给模型的候选：规则引擎前 5 名里与第 1 名分差在闸门以内的那些，保持原名次 */
+export function modelMenu(candidates, type, gap = MODEL_CHOICE_GAP) {
+  const offered = (Array.isArray(candidates) ? candidates : []).slice(0, 5)
+  const top = offered[0]
+  if (!top) return []
+  const valueOf = (item) => (type === 'ban' ? Number(item.banImpact) || 0 : Number(item.score) || 0)
+  // 比较前取到一位小数：4.4 − 1.1 = 3.3000…03，直接比会把正好卡在闸门上的同方案成员挡掉
+  return offered.filter((item) => round1(valueOf(top) - valueOf(item)) <= gap)
 }

@@ -28,28 +28,30 @@ const planText = computed(() => {
     : `藏招 · 留「${plan.strongestLabel}」到第 ${plan.lastGame} 局`
 })
 
-// 候选池按整队评分排过序，名次差与分差能说明模型有没有偏离程序给出的最优解
+// 候选池保持服务端名次：第 1 个是规则首选，名次差与分差能说明模型有没有偏离程序给出的最优解
 const chosenRank = computed(() => {
   const index = props.shortlist.findIndex((item) => item.heroId === props.chosenId)
   return index < 0 ? 0 : index + 1
 })
+// 正数＝比规则首选高，负数＝比规则首选低；按显示用的四舍五入分算，和评分列一致
 const scoreGap = computed(() => {
   const top = props.shortlist[0]
   const chosen = props.shortlist.find((item) => item.heroId === props.chosenId)
-  return top && chosen ? Math.max(0, top.score - chosen.score) : 0
+  return top && chosen ? Math.round(chosen.score) - Math.round(top.score) : 0
 })
 const candCaption = computed(() => {
   const total = props.shortlist.length
   if (!total) return ''
   if (!chosenRank.value) return `共 ${total} 个候选`
   // 同一套五人方案会推出多个同分候选，名次在这些同分项之间没有意义，按分差说更准确
-  const ties = props.shortlist.filter((item) => item.score === props.shortlist[0].score).length
-  if (scoreGap.value > 0) {
-    return `共 ${total} 个候选 · 按整队评分排序，AI 选中第 ${chosenRank.value}，比最高分低 ${scoreGap.value}`
-  }
-  return ties > 1
-    ? `共 ${total} 个候选 · AI 选中最高分（与另外 ${ties - 1} 个同分）`
-    : `共 ${total} 个候选 · AI 选中的就是最高分`
+  const gap = scoreGap.value
+  const gapText = gap > 0
+    ? `，比规则首选高 ${gap}`
+    : gap < 0
+      ? `，比规则首选低 ${-gap}`
+      : chosenRank.value > 1 ? '，与规则首选同分' : ''
+  const rankText = chosenRank.value === 1 ? 'AI 选中的就是规则首选' : `AI 选中第 ${chosenRank.value}`
+  return `共 ${total} 个候选 · ${rankText}${gapText}`
 })
 
 // 多个候选常常指向同一套五人阵容（谁先拿都行），整套方案重复打印反而看不清，只标一次。
