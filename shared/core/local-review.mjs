@@ -7,6 +7,7 @@
  */
 
 import { compareComposition, judgeComposition, metaUsagePolicy } from './composition.mjs'
+import { createBpStrategyEngine } from './bp-strategy.mjs'
 import { AXIS_LABEL } from './matchup.mjs'
 import { RADAR_KEYS } from './synergy.mjs'
 
@@ -112,7 +113,9 @@ export function createLocalReviewEngine({
   metaModel,
   counterEngine = null,
   chemistryEngine = null,
+  bpStrategyEngine = null,
 }) {
+  const bpStrategy = bpStrategyEngine || createBpStrategyEngine({ heroMap, metaModel, counterEngine })
   function pickStats(heroIds) {
     return heroIds.map((id) => {
       const hero = heroMap.get(Number(id))
@@ -178,6 +181,18 @@ export function createLocalReviewEngine({
     const chemistry = chemistryEngine
       ? chemistryEngine.analyze(bluePicks, redPicks)
       : { blue: { economyScore: 0, economyStatus: 'balanced', economyNote: '' }, red: { economyScore: 0, economyStatus: 'balanced', economyNote: '' }, economyDiff: 0, kiteEdge: 0, kiteWinner: null, kiteNote: '', totalDiff: 0 }
+    const bpStrategyResult = bpStrategy.analyze({
+      bluePicks,
+      redPicks,
+      blueBans,
+      redBans,
+      blueSynergy,
+      redSynergy,
+      previousGames: snapshot?.previousGames || [],
+      settings: snapshot?.settings || {},
+      blueName,
+      redName,
+    })
 
     // 5. 四维唯一裁判公式（体系 30% / 克制与协同 25% / 五轴与对位 25% / 版本强度 20%）
     const UNPLAYED_META_BASELINE = 32
@@ -193,9 +208,9 @@ export function createLocalReviewEngine({
     const redEffMeta = effectiveMetaAvg(redMeta)
     const effMetaDiff = blueEffMeta - redEffMeta
 
-    // 组合协同防刷分：精选强协同权重大，条件/推导协同封顶计分
+    // 组合协同防刷分：精选强协同权重大但最多计 2 条，避免同一核心叠加 3–4 条强组合把胜率拉爆
     const comboScoreOf = (teamSyn) => {
-      const explicitStrong = teamSyn.combos.filter((c) => c.tier === 'strong' && c.source !== 'derived').length
+      const explicitStrong = Math.min(2, teamSyn.combos.filter((c) => c.tier === 'strong' && c.source !== 'derived').length)
       const derivedStrong = teamSyn.combos.filter((c) => c.tier === 'strong' && c.source === 'derived').length
       const conditional = Math.min(2, teamSyn.combos.filter((c) => c.tier !== 'strong').length)
       return explicitStrong * 4.5 + Math.min(2, derivedStrong) * 2.5 + conditional * 1.0
@@ -403,6 +418,7 @@ export function createLocalReviewEngine({
       counters,
       phaseCurve,
       chemistry,
+      bpStrategy: bpStrategyResult,
     }
 
     return {

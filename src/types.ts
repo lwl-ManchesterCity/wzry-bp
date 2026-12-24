@@ -326,6 +326,39 @@ export interface ChemistryAnalysis {
   totalDiff: number
 }
 
+export interface BpBanHighlight {
+  heroId: number
+  name: string
+  tags: string[]
+}
+
+export interface BpSideStrategy {
+  bans: {
+    total: number
+    effectiveCount: number
+    rate: number
+    brokeComboCount: number
+    protectiveCount: number
+    highMetaCount: number
+    highlights: BpBanHighlight[]
+  }
+  pool: {
+    scarceNow: string[]
+    scarceCount: number
+    scarceSeries: number
+    totalCost: number
+  }
+}
+
+export interface BpStrategyAnalysis {
+  hasBans: boolean
+  isGlobalSeries: boolean
+  blue: BpSideStrategy
+  red: BpSideStrategy
+  banNote: string
+  poolNote: string
+}
+
 export interface SynergyBasis {
   blue: TeamSynergy
   red: TeamSynergy
@@ -338,6 +371,7 @@ export interface SynergyBasis {
   radar?: RadarBasis | null
   counters?: CounterAnalysis | null
   chemistry?: ChemistryAnalysis | null
+  bpStrategy?: BpStrategyAnalysis | null
   phaseCurve?: PhasePoint[] | null
 }
 

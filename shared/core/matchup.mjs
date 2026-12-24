@@ -104,7 +104,7 @@ function teamfightShape(list) {
   return { value, notes }
 }
 
-export function createMatchupModel({ synergy, heroes, macro = null }) {
+export function createMatchupModel({ synergy, heroes, macro = null, counterEngine = null }) {
   const heroMap = new Map(heroes.map((hero) => [Number(hero.id), hero]))
   const detail = (id) => {
     const hero = heroMap.get(Number(id))
@@ -214,16 +214,16 @@ export function createMatchupModel({ synergy, heroes, macro = null }) {
     return out
   }
 
-  /** 逐路对位：谁对谁、差多少、差在哪；无人对位时直接给空位结论 */
+  /** 逐路对位：谁对谁、差多少、差在哪；若传入 counterEngine，对线期机制硬/软克制同步计入对位分 */
   function laneMatchups(bluePicks, redPicks, blueManual = null, redManual = null) {
     const blue = assignLanes(bluePicks, blueManual)
     const red = assignLanes(redPicks, redManual)
     const rows = []
-    const shape = (item, lane) => (item
+    const shape = (item, lane, scoreOverride, extraReasons = []) => (item
       ? {
         name: item.name,
-        score: laneScore(item, lane),
-        reasons: laneReasons(item, lane),
+        score: scoreOverride,
+        reasons: [...extraReasons, ...laneReasons(item, lane)],
         // 非主路/副路的落位标出来，模型不该把补位当成常规对位强度
         natural: item.laneIds.includes(Number(lane)),
       }
@@ -232,17 +232,34 @@ export function createMatchupModel({ synergy, heroes, macro = null }) {
       const b = blue.slots.get(lane) || null
       const r = red.slots.get(lane) || null
       if (!b && !r) continue
-      const bs = laneScore(b, lane)
-      const rs = laneScore(r, lane)
+      let bs = laneScore(b, lane)
+      let rs = laneScore(r, lane)
+      const bExtra = []
+      const rExtra = []
+      if (b && r && counterEngine) {
+        const laneCounter = counterEngine.analyze([b.id], [r.id])
+        if (laneCounter.blueHits.length) {
+          const bonus = Math.min(8, laneCounter.blueHits.reduce((s, h) => s + (h.tier === 'hard' ? 6 : 3), 0))
+          bs += bonus
+          bExtra.push(`对位克制(${laneCounter.blueHits[0].tag})`)
+        }
+        if (laneCounter.redHits.length) {
+          const bonus = Math.min(8, laneCounter.redHits.reduce((s, h) => s + (h.tier === 'hard' ? 6 : 3), 0))
+          rs += bonus
+          rExtra.push(`对位克制(${laneCounter.redHits[0].tag})`)
+        }
+      }
       const edge = bs - rs
+      const bShaped = shape(b, lane, bs, bExtra)
+      const rShaped = shape(r, lane, rs, rExtra)
       rows.push({
         lane: LANE_LABEL[lane],
-        blue: shape(b, lane),
-        red: shape(r, lane),
+        blue: bShaped,
+        red: rShaped,
         edge,
         leader: !b || !r ? (b ? 'blue' : 'red') : edge === 0 ? 'even' : edge > 0 ? 'blue' : 'red',
         vacant: !b || !r,
-        driver: edge > 0 ? laneReasons(b, lane) : edge < 0 ? laneReasons(r, lane) : [],
+        driver: edge > 0 ? (bShaped?.reasons || []) : edge < 0 ? (rShaped?.reasons || []) : [],
       })
     }
     return rows

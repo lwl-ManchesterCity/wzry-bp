@@ -35,13 +35,14 @@ const idOf = (name: string) => {
   return hero.id
 }
 
+const counterEngine = createCounterEngine({ counters, heroMap })
 const judge = createLocalReviewEngine({
   heroMap,
   kplStats,
   synergyEngine: createSynergyEngine({ heroes, synergy, macro }),
-  matchupModel: createMatchupModel({ heroes, synergy, macro }),
+  matchupModel: createMatchupModel({ heroes, synergy, macro, counterEngine }),
   metaModel: createMetaModel({ heroes, stats: kplStats, tiers: metaTiers }),
-  counterEngine: createCounterEngine({ counters, heroMap }),
+  counterEngine,
   chemistryEngine: createChemistryEngine({ heroMap, synergy, macro }),
 })
 
@@ -143,5 +144,55 @@ describe('Golden Benchmark · 裁判引擎黄金基准校准', () => {
     )
     expect(res.synergyBasis.chemistry.kiteWinner).toBe('red')
     expect(res.review.matchups.some((m: any) => m.title.includes('手长风筝'))).toBe(true)
+  })
+
+  it('8. 逐路对位联动机制克制：对抗路吕布真伤破坦对位白起不再自相矛盾', () => {
+    const res = evalMatch(
+      ['吕布', '赵云', '沈梦溪', '敖隐', '张飞'],
+      ['白起', '镜', '小乔', '孙尚香', '鲁班大师'],
+    )
+    const topLane = res.synergyBasis.lanes.find((l: any) => l.lane === '对抗路')
+    expect(topLane.blue.name).toBe('吕布')
+    expect(topLane.red.name).toBe('白起')
+    expect(topLane.blue.reasons.some((r: string) => r.includes('对位克制'))).toBe(true)
+    expect(topLane.leader).toBe('blue')
+  })
+
+  it('9. 新版本招牌强协同：朵莉亚+吕布、大司命+桑启均命中精选强协同', () => {
+    const res = evalMatch(
+      ['吕布', '大司命', '海月', '敖隐', '朵莉亚'],
+      ['夏侯惇', '镜', '沈梦溪', '戈娅', '桑启'],
+    )
+    const blueCombos = res.synergyBasis.blue.combos.map((c: any) => c.name)
+    expect(blueCombos).toContain('双跳大绝杀')
+    expect(blueCombos).toContain('双幻境锁杀')
+    expect(blueCombos).toContain('双龙魂收割')
+  })
+
+  it('10. 全局 BP 博弈与英雄池消耗：识别保护性禁人与王牌消耗差', () => {
+    const actions = [
+      // 蓝方保护性禁伽罗（防破盾克张飞）、封锁镜/海月
+      { side: 'blue', type: 'ban', heroId: idOf('伽罗') },
+      { side: 'blue', type: 'ban', heroId: idOf('镜') },
+      { side: 'red', type: 'ban', heroId: idOf('亚瑟') },
+      { side: 'red', type: 'ban', heroId: idOf('妲己') },
+      // 蓝方交出 4 名 T0/T0.5 王牌，红方低成本阵容周旋
+      ...['曹操', '裴擒虎', '海月', '敖隐', '张飞'].map((n) => ({ side: 'blue', type: 'pick', heroId: idOf(n) })),
+      ...['廉颇', '赵云', '王昭君', '后羿', '牛魔'].map((n) => ({ side: 'red', type: 'pick', heroId: idOf(n) })),
+    ]
+    const res = judge.review({
+      blueName: '蓝方',
+      redName: '红方',
+      currentGame: { number: 2, isPeak: false, actions },
+      previousGames: [],
+      settings: { format: 5, mode: 'global', ruleset: 'kpl2026' },
+    })
+    const bp = res.synergyBasis.bpStrategy
+    expect(bp.hasBans).toBe(true)
+    expect(bp.isGlobalSeries).toBe(true)
+    expect(bp.blue.bans.protectiveCount).toBeGreaterThanOrEqual(1)
+    expect(bp.blue.bans.rate).toBeGreaterThan(bp.red.bans.rate)
+    expect(bp.blue.pool.scarceCount).toBeGreaterThan(bp.red.pool.scarceCount)
+    expect(bp.poolNote).toContain('英雄池消耗偏重')
   })
 })

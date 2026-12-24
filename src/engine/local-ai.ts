@@ -34,10 +34,16 @@ const synergyEngine = createSynergyEngine({
   macro: macroData,
 })
 
+const counterEngine = createCounterEngine({
+  counters: countersData,
+  heroMap,
+})
+
 const matchupModel = createMatchupModel({
   heroes,
   synergy: synergyData,
   macro: macroData,
+  counterEngine,
 })
 
 const metaModel = createMetaModel({
@@ -53,11 +59,6 @@ const draftAdvisor = createDraftAdvisor({
   synergyEngine,
   synergy: synergyData,
   macro: macroData,
-})
-
-const counterEngine = createCounterEngine({
-  counters: countersData,
-  heroMap,
 })
 
 const chemistryEngine = createChemistryEngine({

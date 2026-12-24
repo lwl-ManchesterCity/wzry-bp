@@ -67,6 +67,8 @@ const phaseCurve = computed(() => synergyBasis.value?.phaseCurve ?? [])
 const counterAnalysis = computed(() => synergyBasis.value?.counters ?? null)
 const hasCounters = computed(() => Boolean(counterAnalysis.value && (counterAnalysis.value.blueHits.length || counterAnalysis.value.redHits.length)))
 const chemistryAnalysis = computed(() => synergyBasis.value?.chemistry ?? null)
+const bpStrategyAnalysis = computed(() => synergyBasis.value?.bpStrategy ?? null)
+const hasBpStrategy = computed(() => Boolean(bpStrategyAnalysis.value && (bpStrategyAnalysis.value.hasBans || bpStrategyAnalysis.value.isGlobalSeries)))
 const ECONOMY_STATUS_LABEL: Record<string, string> = {
   smooth: '分配顺畅',
   balanced: '分配均衡',
@@ -659,6 +661,55 @@ onUnmounted(() => {
                   <b>{{ chemistryAnalysis.kiteWinner === 'blue' ? snapshot.blueName : snapshot.redName }}手长风筝：</b>
                   {{ chemistryAnalysis.kiteNote }}
                 </p>
+              </section>
+
+              <section v-if="hasBpStrategy && bpStrategyAnalysis" class="chemistry-basis bp-strategy-basis">
+                <header class="synergy-head">
+                  <h3><Shield :size="16" />BP 博弈与英雄池消耗</h3>
+                  <span>Ban 位针对效率与全局 BP 王牌消耗比</span>
+                </header>
+                <div class="chemistry-grid">
+                  <div class="chemistry-side blue">
+                    <div class="chemistry-line">
+                      <span class="meta-team">{{ snapshot.blueName }}</span>
+                      <span v-if="bpStrategyAnalysis.hasBans" class="chem-badge smooth">
+                        Ban 有效率 {{ bpStrategyAnalysis.blue.bans.rate }}%
+                      </span>
+                    </div>
+                    <div class="chem-stats">
+                      <span v-if="bpStrategyAnalysis.hasBans">拆组合 <b>{{ bpStrategyAnalysis.blue.bans.brokeComboCount }}</b></span>
+                      <span v-if="bpStrategyAnalysis.hasBans">保护禁 <b>{{ bpStrategyAnalysis.blue.bans.protectiveCount }}</b></span>
+                      <span v-if="bpStrategyAnalysis.isGlobalSeries">本局王牌 <b>{{ bpStrategyAnalysis.blue.pool.scarceCount }}</b></span>
+                      <span v-if="bpStrategyAnalysis.isGlobalSeries">系列赛累计 <b>{{ bpStrategyAnalysis.blue.pool.scarceSeries }}</b></span>
+                    </div>
+                    <div v-if="bpStrategyAnalysis.blue.bans.highlights.length" class="bp-ban-tags">
+                      <span v-for="h in bpStrategyAnalysis.blue.bans.highlights" :key="h.heroId" class="bp-ban-chip">
+                        禁{{ h.name }} · {{ h.tags[0] }}
+                      </span>
+                    </div>
+                  </div>
+                  <div class="chemistry-side red">
+                    <div class="chemistry-line">
+                      <span class="meta-team">{{ snapshot.redName }}</span>
+                      <span v-if="bpStrategyAnalysis.hasBans" class="chem-badge smooth">
+                        Ban 有效率 {{ bpStrategyAnalysis.red.bans.rate }}%
+                      </span>
+                    </div>
+                    <div class="chem-stats">
+                      <span v-if="bpStrategyAnalysis.hasBans">拆组合 <b>{{ bpStrategyAnalysis.red.bans.brokeComboCount }}</b></span>
+                      <span v-if="bpStrategyAnalysis.hasBans">保护禁 <b>{{ bpStrategyAnalysis.red.bans.protectiveCount }}</b></span>
+                      <span v-if="bpStrategyAnalysis.isGlobalSeries">本局王牌 <b>{{ bpStrategyAnalysis.red.pool.scarceCount }}</b></span>
+                      <span v-if="bpStrategyAnalysis.isGlobalSeries">系列赛累计 <b>{{ bpStrategyAnalysis.red.pool.scarceSeries }}</b></span>
+                    </div>
+                    <div v-if="bpStrategyAnalysis.red.bans.highlights.length" class="bp-ban-tags">
+                      <span v-for="h in bpStrategyAnalysis.red.bans.highlights" :key="h.heroId" class="bp-ban-chip">
+                        禁{{ h.name }} · {{ h.tags[0] }}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <p v-if="bpStrategyAnalysis.banNote" class="chem-note">{{ bpStrategyAnalysis.banNote }}</p>
+                <p v-if="bpStrategyAnalysis.poolNote" class="chem-kite-note">{{ bpStrategyAnalysis.poolNote }}</p>
               </section>
 
               <section v-if="synergySections.length" class="synergy-basis">

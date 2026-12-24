@@ -2717,6 +2717,22 @@ h1, h2, h3, h4 { margin: 0; }
 }
 .chem-kite-note b { color: var(--text); }
 
+.bp-ban-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.bp-ban-chip {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--text-2);
+}
+
 @media (max-width: 720px) {
   .chemistry-grid { grid-template-columns: 1fr; }
 }
