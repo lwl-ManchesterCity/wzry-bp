@@ -1,12 +1,14 @@
-// 版本强度（meta strength）：把 KPL 赛季的出场次数与胜率压成一个 0-100 的分。
+// 版本强度（meta strength）：支持「纯 KPL 职业数据」与「KPL 职业 + 巅峰赛/大众 + 博主梯度共识」三源融合。
 //
-// 为什么不单看胜率：虞姬 9 场 66.7% 和曹操 75 场 61.3% 的说服力差一个量级，
+// 为什么不单看胜率：虞姬 9 场 66.7% 和曹操 80 场 60% 的说服力差一个量级，
 // 出场次数本身就是职业队对版本的一次投票——没人拿的英雄，再高的胜率也只是样本噪声。
 //
-// 为什么不给「未登场」一个低分：0 场是「没有样本」而不是「弱」。
-// 新英雄（如元流之子各形态）刚进池子，职业队还没拿出来用，把它按弱处理会误伤阵容；
-// 老英雄 0 场才是版本弃子。所以未登场一律记 null，由调用方按「不可评估」处理，
-// 团队均分只用有效样本，并把未登场名单单独列出来给模型看。
+// 为什么引入大众/社区梯度层（tiers）：
+// 单届 KPL 赛事样本有限，像大乔、澜、马可波罗、孙尚香在某届总决赛 0 场，但巅峰赛 1350+ 与社区共识
+// 仍具高强度；公孙离 KPL 23 场 39.1% 胜率也不应被当成弱势英雄。传入 meta-tiers.json 后按样本量平滑融合：
+// - KPL >= 15 场：50% KPL 职业分 + 50% 大众/社区梯度分
+// - KPL 1–14 场：25% KPL 职业分 + 75% 大众/社区梯度分（防止小样本虚高/偏低）
+// - KPL 0 场：取 大众/社区梯度分 × 0.92（不再一刀切按未登场 32 分处理）
 
 /** 分档阈值：出场与胜率都拉满才会进 T0 */
 const TIER_T0 = 80
@@ -28,6 +30,8 @@ const PERF_SPAN = 20
 /** 裁决门槛：双方各需这么多有效样本。3 = 单侧样本数分布的 p25/p50（均值 3.43），不足 3 人的占 18.1% */
 const MIN_SAMPLE = 3
 
+const DEFAULT_TIER_SCORES = { T0: 90, 'T0.5': 82, T1: 72, T2: 58, T3: 45, T4: 34 }
+
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value))
 
 function tierOf(score) {
@@ -41,48 +45,97 @@ function tierOf(score) {
  * @param {object} options
  * @param {object} options.stats  kpl-stats.json 全文
  * @param {Array}  options.heroes heroes.json（用于补全未收录英雄的名字）
+ * @param {object} [options.tiers] 可选：meta-tiers.json（巅峰赛/大众 + 社区博主梯度共识）
  */
-export function createMetaModel({ stats, heroes = [] }) {
+export function createMetaModel({ stats, heroes = [], tiers = null }) {
   if (!stats?.heroes) return null
 
   const rows = new Map(
     Object.entries(stats.heroes).map(([id, row]) => [Number(id), row]),
   )
   const heroById = new Map(heroes.map((hero) => [hero.id, hero]))
+  const tierMap = tiers?.heroes
+    ? new Map(Object.entries(tiers.heroes).map(([id, entry]) => [Number(id), entry]))
+    : null
+  const tierScores = tiers?.tierScores || DEFAULT_TIER_SCORES
+  const fused = Boolean(tierMap)
   const maxGames = Math.max(
     MAX_GAMES_FLOOR,
     ...Object.values(stats.heroes).map((row) => Number(row.games) || 0),
   )
 
-  /** 单个英雄的版本强度；未收录或 0 场返回 score=null */
+  /** 单个英雄的版本强度；未传 tiers 且 0 场返回 score=null；传入 tiers 后按三源融合计算 */
   function scoreOf(heroId) {
     const id = Number(heroId)
     const row = rows.get(id)
     const hero = heroById.get(id)
     const name = row?.name || hero?.name || `#${id}`
     const games = Number(row?.games) || 0
+    const winRate = games > 0 ? Number(row.winRate) : null
 
-    if (!row || games === 0) {
-      return { id, name, games, winRate: null, score: null, tier: 'NA', note: '本赛季未登场' }
+    const kplScore = row && games > 0
+      ? Math.round(
+          SCORE_BASE
+          + PRIORITY_WEIGHT * Math.min(1, games / maxGames)
+          + PERF_WEIGHT * clamp(((Number(row.winRate) || 0) - PERF_FLOOR_RATE) / PERF_SPAN, 0, 1),
+        )
+      : null
+
+    const tierEntry = tierMap?.get(id) || null
+    const communityTier = tierEntry?.tier || null
+    const communityTag = tierEntry?.tag || ''
+    const communityScore = communityTier ? (tierScores[communityTier] ?? null) : null
+
+    if (!fused) {
+      if (kplScore === null) {
+        return {
+          id, name, games, winRate: null, score: null, tier: 'NA',
+          kplScore: null, communityTier: null, communityTag: '', note: '本赛季未登场',
+        }
+      }
+      return {
+        id, name, games, winRate, score: kplScore, tier: tierOf(kplScore),
+        kplScore, communityTier: null, communityTag: '', note: games < 15 ? '样本有限' : '',
+      }
     }
 
-    const priority = Math.min(1, games / maxGames)
-    const perf = clamp(((Number(row.winRate) || 0) - PERF_FLOOR_RATE) / PERF_SPAN, 0, 1)
-    const score = Math.round(SCORE_BASE + PRIORITY_WEIGHT * priority + PERF_WEIGHT * perf)
+    // 三源融合：KPL 职业数据 + 巅峰赛/大众热度 + 社区博主梯度共识
+    let score = null
+    let note = ''
+    if (kplScore !== null && communityScore !== null) {
+      const kplWeight = games >= 15 ? 0.5 : 0.25
+      score = Math.round(kplScore * kplWeight + communityScore * (1 - kplWeight))
+      note = games < 15 ? 'KPL样本有限·以巅峰/社区为主' : 'KPL×巅峰融合'
+    } else if (communityScore !== null) {
+      score = Math.round(communityScore * 0.92)
+      note = 'KPL未登场·按巅峰/社区梯度'
+    } else if (kplScore !== null) {
+      score = kplScore
+      note = games < 15 ? '样本有限' : ''
+    } else {
+      return {
+        id, name, games, winRate: null, score: null, tier: 'NA',
+        kplScore: null, communityTier: null, communityTag: '', note: '暂无数据',
+      }
+    }
+
     return {
       id,
       name,
       games,
-      winRate: Number(row.winRate),
+      winRate,
       score,
       tier: tierOf(score),
-      note: games < 15 ? '样本有限' : '',
+      kplScore,
+      communityTier,
+      communityTag,
+      note,
     }
   }
 
   /**
    * 一方的版本强度。均分只算有效样本，未登场单独列出——
-   * 否则「新英雄没上场」会被当成「拖后腿」，与事实相反。
+   * 融合模式下所有收录英雄均有有效分，仅无任何数据者进 noSample。
    */
   function team(heroIds) {
     const members = heroIds.map(scoreOf)
@@ -104,8 +157,6 @@ export function createMetaModel({ stats, heroes = [] }) {
 
   /**
    * 两侧对比。diff 只在双方都有有效样本时给出，避免一方全无样本时算出一个假差距。
-   * 有样本还不够：均分只算有效样本，一两个人就能代表全队时，这个均分不足以裁决胜负，
-   * 所以另给 sampleReady，不足门槛时 leader 一律 even，差值只作诊断。
    */
   function compare(bluePicks, redPicks) {
     const blue = team(bluePicks)
@@ -117,17 +168,32 @@ export function createMetaModel({ stats, heroes = [] }) {
     let leader = 'even'
     if (sampleReady && diff !== null && Math.abs(diff) >= 10) leader = diff > 0 ? 'blue' : 'red'
 
-    return { blue, red, diff, leader, evenNoSample, sampleReady, minSample: MIN_SAMPLE }
+    return {
+      blue,
+      red,
+      diff,
+      leader,
+      evenNoSample,
+      sampleReady,
+      minSample: MIN_SAMPLE,
+      fused,
+      tierSource: tiers?.source || '',
+    }
   }
 
-  return { scoreOf, team, compare, maxGames }
+  return { scoreOf, team, compare, maxGames, fused }
 }
 
 /** 把一侧的成员写成人读的一行，例如「司空震 T1 72（50场/56%）」 */
 export function describeMembers(team) {
   return team.members
-    .map((item) => (item.score === null
-      ? `${item.name} 未登场`
-      : `${item.name} ${item.tier} ${item.score}（${item.games}场/${item.winRate}%）`))
+    .map((item) => {
+      if (item.score === null) return `${item.name} 未登场`
+      if (item.games === 0 && item.communityTier) {
+        return `${item.name} ${item.tier} ${item.score}（大众${item.communityTier} · KPL未登场）`
+      }
+      const ladder = item.communityTier ? ` · 大众${item.communityTier}` : ''
+      return `${item.name} ${item.tier} ${item.score}（${item.games}场/${item.winRate}%${ladder}）`
+    })
     .join('、')
 }

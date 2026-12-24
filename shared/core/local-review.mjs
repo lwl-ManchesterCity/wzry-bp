@@ -397,6 +397,8 @@ export function createLocalReviewEngine({
         blue: blueMeta,
         red: redMeta,
         policy: metaPolicy,
+        fused: Boolean(metaCompare.fused),
+        tierSource: metaCompare.tierSource || '',
       },
       counters,
       phaseCurve,

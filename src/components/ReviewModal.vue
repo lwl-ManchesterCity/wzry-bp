@@ -66,6 +66,13 @@ const favoredText = computed(() => {
 const phaseCurve = computed(() => synergyBasis.value?.phaseCurve ?? [])
 const counterAnalysis = computed(() => synergyBasis.value?.counters ?? null)
 const hasCounters = computed(() => Boolean(counterAnalysis.value && (counterAnalysis.value.blueHits.length || counterAnalysis.value.redHits.length)))
+const chemistryAnalysis = computed(() => synergyBasis.value?.chemistry ?? null)
+const ECONOMY_STATUS_LABEL: Record<string, string> = {
+  smooth: '分配顺畅',
+  balanced: '分配均衡',
+  tight: '资源偏紧',
+  conflict: '抢钱冲突',
+}
 
 // AI 逐手历史按局分组，同一局内按落子顺序排；序号是这一方在本局的第几手禁/选
 const aiHistoryGames = computed(() => {
@@ -573,7 +580,7 @@ onUnmounted(() => {
               <section v-if="metaSections.length" class="meta-basis">
                 <header class="synergy-head">
                   <h3><TrendingUp :size="16" />版本强度</h3>
-                  <span>赛季出场 × 胜率合成 0-100 · 未登场不计低分</span>
+                  <span>{{ synergyBasis?.meta?.fused ? 'KPL 职业数据 × 巅峰赛/大众与社区梯度融合（0–100）' : '赛季出场 × 胜率合成 0-100 · 未登场不计低分' }}</span>
                 </header>
 
                 <div class="meta-rows">
@@ -589,13 +596,13 @@ onUnmounted(() => {
                         :key="hero.id"
                         class="meta-chip"
                         :class="{ none: hero.score === null }"
-                        :title="hero.note"
+                        :title="[hero.communityTag, hero.note].filter(Boolean).join(' · ')"
                       >
                         <b>{{ hero.name }}</b>
                         <template v-if="hero.score !== null">
                           <em class="meta-tier" :class="hero.tier">{{ hero.tier }}</em>
                           <span class="meta-score">{{ hero.score }}</span>
-                          <i>{{ hero.games }} 场 · {{ hero.winRate }}%</i>
+                          <i>{{ hero.games > 0 ? `${hero.games} 场 · ${hero.winRate}%` : 'KPL 未登场' }}{{ hero.communityTier ? ` · 巅峰${hero.communityTier}` : '' }}</i>
                         </template>
                         <i v-else>未登场</i>
                       </span>
@@ -608,6 +615,49 @@ onUnmounted(() => {
                     {{ metaPolicy.sampleReady === false ? '样本不足·仅作诊断' : metaPolicy.diagnosticOnly ? '本轮仅作诊断' : '可作平手裁决' }}
                   </span>
                   {{ metaPolicy.text }}
+                </p>
+              </section>
+
+              <section v-if="chemistryAnalysis" class="chemistry-basis">
+                <header class="synergy-head">
+                  <h3><Sparkles :size="16" />阵容化学反应</h3>
+                  <span>经济分配冲突与射程风筝压制 · 自动覆盖 133 英雄</span>
+                </header>
+                <div class="chemistry-grid">
+                  <div class="chemistry-side blue">
+                    <div class="chemistry-line">
+                      <span class="meta-team">{{ snapshot.blueName }}</span>
+                      <span class="chem-badge" :class="chemistryAnalysis.blue.economyStatus">
+                        {{ ECONOMY_STATUS_LABEL[chemistryAnalysis.blue.economyStatus] || '均衡' }}
+                      </span>
+                    </div>
+                    <div class="chem-stats">
+                      <span>吃钱大核 <b>{{ chemistryAnalysis.blue.highGoldCount }}</b></span>
+                      <span>蓝领/工具 <b>{{ chemistryAnalysis.blue.lowGoldCount }}</b></span>
+                      <span>长手 <b>{{ chemistryAnalysis.blue.longRangeCount }}</b></span>
+                      <span>近战 <b>{{ chemistryAnalysis.blue.meleeCount }}</b></span>
+                    </div>
+                    <p v-if="chemistryAnalysis.blue.economyNote" class="chem-note">{{ chemistryAnalysis.blue.economyNote }}</p>
+                  </div>
+                  <div class="chemistry-side red">
+                    <div class="chemistry-line">
+                      <span class="meta-team">{{ snapshot.redName }}</span>
+                      <span class="chem-badge" :class="chemistryAnalysis.red.economyStatus">
+                        {{ ECONOMY_STATUS_LABEL[chemistryAnalysis.red.economyStatus] || '均衡' }}
+                      </span>
+                    </div>
+                    <div class="chem-stats">
+                      <span>吃钱大核 <b>{{ chemistryAnalysis.red.highGoldCount }}</b></span>
+                      <span>蓝领/工具 <b>{{ chemistryAnalysis.red.lowGoldCount }}</b></span>
+                      <span>长手 <b>{{ chemistryAnalysis.red.longRangeCount }}</b></span>
+                      <span>近战 <b>{{ chemistryAnalysis.red.meleeCount }}</b></span>
+                    </div>
+                    <p v-if="chemistryAnalysis.red.economyNote" class="chem-note">{{ chemistryAnalysis.red.economyNote }}</p>
+                  </div>
+                </div>
+                <p v-if="chemistryAnalysis.kiteNote" class="chem-kite-note">
+                  <b>{{ chemistryAnalysis.kiteWinner === 'blue' ? snapshot.blueName : snapshot.redName }}手长风筝：</b>
+                  {{ chemistryAnalysis.kiteNote }}
                 </p>
               </section>
 

@@ -12,6 +12,7 @@ import heroesData from '../data/heroes.json'
 import synergyData from '../data/hero-synergy.json'
 import macroData from '../data/hero-macro.json'
 import kplStatsData from '../data/kpl-stats.json'
+import metaTiersData from '../data/meta-tiers.json'
 import countersData from '../data/hero-counters.json'
 import { createSynergyEngine } from '../../shared/core/synergy.mjs'
 import { createMatchupModel } from '../../shared/core/matchup.mjs'
@@ -42,6 +43,7 @@ const matchupModel = createMatchupModel({
 const metaModel = createMetaModel({
   heroes,
   stats: kplStatsData,
+  tiers: metaTiersData,
 })
 
 const draftAdvisor = createDraftAdvisor({

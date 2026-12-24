@@ -140,3 +140,41 @@ describe('两队对比', () => {
     expect(text).toContain('刘禅 未登场')
   })
 })
+
+describe('三源融合模式（KPL 职业 + 巅峰赛/大众 + 社区博主梯度）', () => {
+  const metaTiers = read('meta-tiers.json')
+  const fusedModel = createMetaModel({ stats: kplStats, heroes, tiers: metaTiers })!
+
+  it('全量 133 名英雄在 meta-tiers.json 中均有完整覆盖', () => {
+    for (const hero of heroes) {
+      const scored = fusedModel.scoreOf(hero.id)
+      expect(scored.score).not.toBeNull()
+      expect(scored.communityTier).toBeTruthy()
+    }
+  })
+
+  it('KPL 未登场但巅峰赛/大众强势的英雄（大乔/澜/马可波罗）不再被一刀切压成低分', () => {
+    const daqiao = fusedModel.scoreOf(191) // 大乔：KPL 0 场，巅峰 T0
+    const lan = fusedModel.scoreOf(528) // 澜：KPL 0 场，大众 T1
+    const daji = fusedModel.scoreOf(109) // 妲己：KPL 0 场，大众 T3
+    expect(daqiao.score!).toBeGreaterThanOrEqual(75)
+    expect(lan.score!).toBeGreaterThan(daji.score!)
+    expect(daji.score!).toBeLessThan(50)
+  })
+
+  it('KPL 低胜率但巅峰赛 T0.5 的公孙离不被单届胜率拖垮；小样本高胜率鲁班七号不被虚高抬到 T0', () => {
+    const gongsunli = fusedModel.scoreOf(199) // 公孙离：KPL 23 场 39.1%，巅峰 T0.5
+    const luban = fusedModel.scoreOf(112) // 鲁班七号：KPL 3 场 100%，大众 T2
+    expect(gongsunli.score!).toBeGreaterThanOrEqual(58)
+    expect(luban.tier).not.toBe('T0')
+  })
+
+  it('describeMembers 在融合模式下同时展示 KPL 与大众梯度', () => {
+    const team = fusedModel.team([128, 191])
+    const text = describeMembers(team)
+    expect(text).toContain('曹操')
+    expect(text).toContain('大众T0')
+    expect(text).toContain('大乔')
+    expect(text).toContain('KPL未登场')
+  })
+})

@@ -26,6 +26,7 @@ const heroes = load('heroes.json')
 const synergy = load('hero-synergy.json')
 const macro = load('hero-macro.json')
 const kplStats = load('kpl-stats.json')
+const metaTiers = load('meta-tiers.json')
 const counters = load('hero-counters.json')
 const heroMap = new Map<number, any>(heroes.map((h: any) => [h.id, h]))
 const idOf = (name: string) => {
@@ -39,7 +40,7 @@ const judge = createLocalReviewEngine({
   kplStats,
   synergyEngine: createSynergyEngine({ heroes, synergy, macro }),
   matchupModel: createMatchupModel({ heroes, synergy, macro }),
-  metaModel: createMetaModel({ heroes, stats: kplStats }),
+  metaModel: createMetaModel({ heroes, stats: kplStats, tiers: metaTiers }),
   counterEngine: createCounterEngine({ counters, heroMap }),
   chemistryEngine: createChemistryEngine({ heroMap, synergy, macro }),
 })

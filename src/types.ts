@@ -200,6 +200,9 @@ export interface MetaHeroScore {
   tier: string
   games: number
   winRate: number | null
+  kplScore?: number | null
+  communityTier?: string | null
+  communityTag?: string
   note: string
 }
 
@@ -218,6 +221,8 @@ export interface MetaCompare {
   /** 双方有效样本是否都达到 minSample；不足时版本层只作诊断，不参与裁决 */
   sampleReady: boolean
   minSample: number
+  fused?: boolean
+  tierSource?: string
   policy?: { diagnosticOnly: boolean; closureGap: number; sampleReady: boolean; text: string }
 }
 
@@ -293,6 +298,34 @@ export interface PhasePoint {
   red: number
 }
 
+export interface ChemistryMember {
+  id: number
+  name: string
+  goldNeed: number
+  reach: number
+}
+
+export interface ChemistrySide {
+  members: ChemistryMember[]
+  highGoldCount: number
+  lowGoldCount: number
+  longRangeCount: number
+  meleeCount: number
+  economyScore: number
+  economyStatus: 'conflict' | 'tight' | 'balanced' | 'smooth'
+  economyNote: string
+}
+
+export interface ChemistryAnalysis {
+  blue: ChemistrySide
+  red: ChemistrySide
+  economyDiff: number
+  kiteEdge: number
+  kiteWinner: Side | null
+  kiteNote: string
+  totalDiff: number
+}
+
 export interface SynergyBasis {
   blue: TeamSynergy
   red: TeamSynergy
@@ -304,6 +337,7 @@ export interface SynergyBasis {
   closure?: CompositionCompare | null
   radar?: RadarBasis | null
   counters?: CounterAnalysis | null
+  chemistry?: ChemistryAnalysis | null
   phaseCurve?: PhasePoint[] | null
 }
 
