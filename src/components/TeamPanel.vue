@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { EyeOff, History, ShieldBan, X } from 'lucide-vue-next'
+import { EyeOff, History, X } from 'lucide-vue-next'
+import synergyData from '../data/hero-synergy.json'
 import { LANES, heroLaneLabel } from '../data/meta'
 import { setHeroDrag } from '../engine/dragPayload'
 import type { ActionType, Hero, Side } from '../types'
+
+type TraitTuple = [number, number, number, number, number, number, number, number, string, string]
+const traitMap = synergyData.traits as unknown as Record<string, TraitTuple>
 
 const props = defineProps<{
   side: Side
@@ -25,13 +29,41 @@ const emit = defineEmits<{
 }>()
 
 const pickSlots = computed(() => Array.from({ length: 5 }, (_, index) => props.picks[index] ?? null))
-const banSlots = computed(() => Array.from({ length: props.banCount }, (_, index) => props.bans[index] ?? null))
-/** 两套规则阶段一都是每队 2 个禁用：KPL 2026 为 2 + 3，经典为 2 + 2 */
-const banSplit = 2
 const sideLabel = computed(() => props.side === 'blue' ? 'BLUE SIDE' : 'RED SIDE')
 const laneCoverage = computed(() => {
   const covered = new Set(props.picks.flatMap((hero) => hero.laneIds))
   return LANES.filter((lane) => lane.id !== 0).map((lane) => ({ ...lane, covered: covered.has(lane.id) }))
+})
+
+/** 实时阵容体检：选人阶段即时反馈前排、开团、保人与伤害结构 */
+const healthChips = computed(() => {
+  if (props.hidden || props.picks.length === 0) return []
+  const traits = props.picks.map((h) => traitMap[String(h.id)]).filter((t): t is TraitTuple => Boolean(t))
+  if (!traits.length) return []
+
+  const frontSum = traits.reduce((sum, t) => sum + t[0], 0)
+  const hasEngage = traits.some((t) => t[1] >= 2)
+  const hasPeel = traits.some((t) => t[2] >= 2)
+  const hasPhys = traits.some((t) => t[9] === 'phys' || t[9] === 'mixed' || t[9] === 'true')
+  const hasMagic = traits.some((t) => t[9] === 'magic' || t[9] === 'mixed' || t[9] === 'true')
+  const count = props.picks.length
+
+  const chips: { key: string; label: string; ok: boolean }[] = []
+  if (frontSum >= 3) chips.push({ key: 'front', label: '前排承伤', ok: true })
+  else if (count >= 3) chips.push({ key: 'front', label: '缺前排', ok: false })
+
+  if (hasEngage) chips.push({ key: 'engage', label: '先手开团', ok: true })
+  else if (count >= 3) chips.push({ key: 'engage', label: '缺开团', ok: false })
+
+  if (hasPeel) chips.push({ key: 'peel', label: '保护链', ok: true })
+  else if (count >= 4) chips.push({ key: 'peel', label: '缺保护', ok: false })
+
+  if (count >= 3) {
+    if (hasPhys && hasMagic) chips.push({ key: 'dmg', label: '混伤齐全', ok: true })
+    else if (!hasMagic) chips.push({ key: 'dmg', label: '缺法伤', ok: false })
+    else if (!hasPhys) chips.push({ key: 'dmg', label: '缺物伤', ok: false })
+  }
+  return chips
 })
 
 function onNameInput(event: Event) {
@@ -75,7 +107,7 @@ function onDragStart(event: DragEvent, hero: Hero) {
         v-for="(hero, index) in pickSlots"
         :key="index"
         class="pick-slot"
-        :class="{ filled: hero && !hidden, placeholder: !hero || hidden, next: !hero && index === picks.length }"
+        :class="{ filled: hero && !hidden, placeholder: !hero || hidden, next: active && actionType === 'pick' && !hero && index === picks.length }"
         :draggable="Boolean(hero) && !hidden"
         @dragstart="hero && !hidden && onDragStart($event, hero)"
       >
@@ -107,6 +139,15 @@ function onDragStart(event: DragEvent, hero: Hero) {
       </div>
     </div>
 
+    <div v-if="healthChips.length" class="team-health" aria-label="实时阵容体检">
+      <span
+        v-for="chip in healthChips"
+        :key="chip.key"
+        class="health-chip"
+        :class="chip.ok ? 'ok' : 'warn'"
+      >{{ chip.ok ? '✓' : '⚠' }} {{ chip.label }}</span>
+    </div>
+
     <div v-if="!isPeak" class="lane-coverage">
       <span
         v-for="lane in laneCoverage"
@@ -116,26 +157,7 @@ function onDragStart(event: DragEvent, hero: Hero) {
       >{{ lane.label }}</span>
     </div>
 
-    <section v-if="!isPeak" class="ban-section">
-      <div class="section-label">
-        <span><ShieldBan :size="13" />禁用英雄<i class="ban-split-hint">{{ banSplit }} + {{ banCount - banSplit }}</i></span>
-        <b>{{ bans.length }} / {{ banCount }}</b>
-      </div>
-      <div class="ban-grid">
-        <template v-for="(hero, index) in banSlots" :key="index">
-          <span v-if="index === banSplit" class="ban-divider" />
-          <div class="ban-slot" :title="hero?.name">
-            <template v-if="hero">
-              <img :src="hero.avatar" :alt="hero.name">
-              <span class="ban-slash" />
-            </template>
-            <span v-else>{{ index + 1 }}</span>
-          </div>
-        </template>
-      </div>
-    </section>
-
-    <section v-else class="peak-note">
+    <section v-if="isPeak" class="peak-note">
       <span>自由征召</span>
       <p>无 Ban · 无历史限制 · 允许双方同英雄</p>
     </section>

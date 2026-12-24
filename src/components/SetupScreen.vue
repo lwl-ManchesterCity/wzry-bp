@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Bot, ChevronRight, Swords, Users } from 'lucide-vue-next'
-import AppSelect from './AppSelect.vue'
-import type { MatchFormat, Opponent, RuleSet, SeriesSettings, Side } from '../types'
+import { Bot, ChevronRight, Moon, Sun, Swords, Users } from 'lucide-vue-next'
+import { useTheme } from '../composables/useTheme'
+import type { MatchFormat, Opponent, SeriesSettings, Side } from '../types'
 
 const props = defineProps<{
   settings: SeriesSettings
@@ -15,16 +15,9 @@ const emit = defineEmits<{
   start: []
 }>()
 
-const formatOptions = [
-  { value: 1, label: 'BO1', hint: '单局决胜' },
-  { value: 3, label: 'BO3', hint: '三局两胜' },
-  { value: 5, label: 'BO5', hint: '五局三胜' },
-  { value: 7, label: 'BO7', hint: '七局四胜 · 含巅峰对决' },
-]
-const rulesetOptions = [
-  { value: 'kpl2026', label: 'KPL 2026', hint: '每方 5 Ban · 2 + 3' },
-  { value: 'classic', label: '经典征召', hint: '每方 4 Ban · 2 + 2' },
-]
+const { theme, setTheme } = useTheme()
+
+const formatList: MatchFormat[] = [1, 3, 5, 7]
 
 const isAi = computed(() => props.settings.opponent === 'ai')
 
@@ -40,24 +33,39 @@ function setHumanSide(humanSide: Side) {
 
 function setMode(mode: SeriesSettings['mode']) {
   if (mode === props.settings.mode) return
-  emit('change', { mode })
+  emit('change', mode === 'global' ? { mode, ruleset: 'kpl2026' } : { mode })
 }
 
-function setFormat(value: string | number) {
-  emit('change', { format: Number(value) as MatchFormat })
+function setFormat(format: MatchFormat) {
+  if (format === props.settings.format) return
+  emit('change', { format })
 }
 
-function setRuleset(value: string | number) {
-  emit('change', { ruleset: String(value) as RuleSet })
-}
+const aiDisplayName = computed(() => (props.aiConfigured ? props.model || 'DeepSeek AI' : '规则引擎 AI'))
 
-const summary = computed(() => {
-  const mode = props.settings.mode === 'global' ? 'KPL 全局 BP' : '普通单局'
-  const bans = props.settings.ruleset === 'kpl2026' ? '每方 5 Ban' : '每方 4 Ban'
-  if (!isAi.value) return `${mode} · BO${props.settings.format} · ${bans} · 双人对战`
-  const side = props.settings.humanSide === 'blue' ? '你执蓝先手' : '你执红后手'
-  return `${mode} · BO${props.settings.format} · ${bans} · ${side} 对阵 ${props.model || 'AI'}`
+const blueLabel = computed(() => {
+  if (!isAi.value) return '蓝色方（玩家 1）'
+  return props.settings.humanSide === 'blue' ? '我方（你）' : aiDisplayName.value
 })
+
+const redLabel = computed(() => {
+  if (!isAi.value) return '红色方（玩家 2）'
+  return props.settings.humanSide === 'red' ? '我方（你）' : aiDisplayName.value
+})
+
+const formatHint = computed(() => {
+  if (props.settings.format === 7) return '第 7 局自动开启巅峰对决'
+  if (props.settings.format === 1) return '一局定胜负'
+  return isAi.value
+    ? `共 ${props.settings.format} 局 · 决胜局 AI 亮藏招`
+    : `共 ${props.settings.format} 局系列赛`
+})
+
+const poolSpec = computed(() =>
+  props.settings.mode === 'global' ? 'KPL 全局 BP（各队独立）' : '普通单局（每局重置）',
+)
+
+const ruleSpec = computed(() => '每方 5 Ban (2+3) · 20 手')
 </script>
 
 <template>
@@ -72,79 +80,182 @@ const summary = computed(() => {
           <span>Draft Lab</span>
         </div>
       </div>
-      <span class="ai-status" :class="{ configured: aiConfigured }" :title="model">
-        <i />{{ model || 'DeepSeek' }} {{ aiConfigured ? '已配置' : '待配置' }}
-      </span>
+
+      <div class="setup-top-actions">
+        <div class="theme-switch" role="group" aria-label="界面主题">
+          <button type="button" :class="{ active: theme === 'dark' }" title="深色主题" @click="setTheme('dark')">
+            <Moon :size="13" /><span>深色</span>
+          </button>
+          <button type="button" :class="{ active: theme === 'light' }" title="浅色主题" @click="setTheme('light')">
+            <Sun :size="13" /><span>浅色</span>
+          </button>
+        </div>
+        <span class="ai-status" :class="{ configured: aiConfigured }" :title="model">
+          <i />{{ model || 'DeepSeek' }} {{ aiConfigured ? '已配置' : '待配置' }}
+        </span>
+      </div>
     </header>
 
-    <main class="setup-main">
-      <div class="setup-heading">
-        <span class="setup-eyebrow">DRAFT SETUP</span>
-        <h1>选择你的对局</h1>
-        <p>先定对局形式与规则，再进入 BP 界面。</p>
-      </div>
+    <main class="setup-lobby">
+      <!-- 左侧：分步配置区 -->
+      <section class="setup-config">
+        <div class="setup-heading">
+          <h1>王者荣耀 KPL 征召模拟</h1>
+          <p>支持全局 BP、BO7 巅峰对决与 AI 执教推演</p>
+        </div>
 
-      <section class="opponent-grid">
-        <button
-          class="opponent-card"
-          :class="{ active: settings.opponent === 'human' }"
-          @click="setOpponent('human')"
-        >
-          <span class="opponent-icon"><Users :size="24" /></span>
-          <div class="opponent-copy">
-            <strong>双人对战</strong>
-            <span>两个人共用这台设备轮流操作，一人执蓝一人执红。</span>
+        <div class="setup-section">
+          <div class="setup-step-label">
+            <i>1</i>
+            <span>对战方式</span>
           </div>
-          <em class="opponent-tag">本地对战</em>
-        </button>
 
-        <button
-          class="opponent-card ai"
-          :class="{ active: settings.opponent === 'ai' }"
-          @click="setOpponent('ai')"
-        >
-          <span class="opponent-icon"><Bot :size="24" /></span>
-          <div class="opponent-copy">
-            <strong>挑战 AI</strong>
-            <span>模型完整接管对面一方的禁选，你只需要操作自己这一半。</span>
-          </div>
-          <em class="opponent-tag">{{ aiConfigured ? 'DeepSeek 对战' : '规则引擎代打' }}</em>
-        </button>
-      </section>
-
-      <transition name="setup-reveal">
-        <section v-if="isAi" class="side-picker">
-          <span class="field-label">我的位置</span>
-          <div class="side-toggle">
-            <button :class="{ active: settings.humanSide === 'blue' }" @click="setHumanSide('blue')">
-              <span class="side-dot blue" />执蓝 · 先手
+          <div class="opponent-grid">
+            <button
+              type="button"
+              class="opponent-card"
+              :class="{ active: settings.opponent === 'human' }"
+              @click="setOpponent('human')"
+            >
+              <div class="opponent-head">
+                <span class="opponent-icon"><Users :size="20" /></span>
+                <em class="opponent-tag">本地同屏</em>
+              </div>
+              <div class="opponent-copy">
+                <strong>双人对战</strong>
+                <span>两人共用设备轮流禁选，一人执蓝一人执红。</span>
+              </div>
             </button>
-            <button :class="{ active: settings.humanSide === 'red' }" @click="setHumanSide('red')">
-              <span class="side-dot red" />执红 · 后手
+
+            <button
+              type="button"
+              class="opponent-card ai"
+              :class="{ active: settings.opponent === 'ai' }"
+              @click="setOpponent('ai')"
+            >
+              <div class="opponent-head">
+                <span class="opponent-icon"><Bot :size="20" /></span>
+                <em class="opponent-tag">{{ aiConfigured ? 'DeepSeek 执教' : '规则引擎代打' }}</em>
+              </div>
+              <div class="opponent-copy">
+                <strong>挑战 AI</strong>
+                <span>AI 接管对面整套思路与藏招，你只操作己方。</span>
+              </div>
             </button>
           </div>
-          <span class="side-note">先手拥有首抢权，后手拥有后置位的针对性调整</span>
-        </section>
-      </transition>
 
-      <section class="rule-grid">
-        <div class="rule-field">
-          <span class="field-label">对局模式</span>
-          <div class="mode-switch">
-            <button :class="{ active: settings.mode === 'single' }" @click="setMode('single')">普通单局</button>
-            <button :class="{ active: settings.mode === 'global' }" @click="setMode('global')">KPL 全局 BP</button>
+          <transition name="setup-reveal">
+            <div v-if="isAi" class="side-picker">
+              <span class="field-label">我的阵营</span>
+              <div class="side-toggle">
+                <button type="button" :class="{ active: settings.humanSide === 'blue' }" @click="setHumanSide('blue')">
+                  <span class="side-dot blue" />执蓝 · 先手一抢
+                </button>
+                <button type="button" :class="{ active: settings.humanSide === 'red' }" @click="setHumanSide('red')">
+                  <span class="side-dot red" />执红 · 后手反制
+                </button>
+              </div>
+            </div>
+          </transition>
+        </div>
+
+        <div class="setup-section">
+          <div class="setup-step-label">
+            <i>2</i>
+            <span>模式与赛制</span>
+          </div>
+
+          <div class="rule-panel">
+            <div class="rule-field">
+              <div class="rule-field-head">
+                <span class="field-label">对局模式</span>
+                <span v-if="settings.mode === 'global'" class="rule-hint">默认 KPL 2026 · 每方 5 Ban</span>
+              </div>
+              <div class="seg-group cols-2">
+                <button type="button" :class="{ active: settings.mode === 'single' }" @click="setMode('single')">
+                  普通单局
+                </button>
+                <button type="button" :class="{ active: settings.mode === 'global' }" @click="setMode('global')">
+                  KPL 全局 BP
+                </button>
+              </div>
+            </div>
+
+            <div class="rule-field">
+              <div class="rule-field-head">
+                <span class="field-label">系列赛制</span>
+                <span class="rule-hint">{{ formatHint }}</span>
+              </div>
+              <div class="seg-group cols-4">
+                <button
+                  v-for="fmt in formatList"
+                  :key="fmt"
+                  type="button"
+                  :class="{ active: settings.format === fmt }"
+                  @click="setFormat(fmt)"
+                >
+                  BO{{ fmt }}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
-        <AppSelect label="赛制" :value="settings.format" :options="formatOptions" width="compact" @change="setFormat" />
-        <AppSelect label="征召规则" :value="settings.ruleset" :options="rulesetOptions" width="wide" @change="setRuleset" />
       </section>
-    </main>
 
-    <footer class="setup-footer">
-      <span class="setup-summary">{{ summary }}</span>
-      <button class="start-draft" @click="emit('start')">
-        进入 BP 界面<ChevronRight :size="18" />
-      </button>
-    </footer>
+      <!-- 右侧：实时对局准备卡 -->
+      <aside class="match-ticket">
+        <div class="ticket-body">
+          <header class="ticket-head">
+            <div>
+              <span class="ticket-eyebrow">MATCH PREVIEW</span>
+              <h2>对局准备就绪</h2>
+            </div>
+            <span class="ticket-bo">BO{{ settings.format }}</span>
+          </header>
+
+          <div class="ticket-matchup">
+            <div class="ticket-side blue">
+              <span class="ticket-side-kicker">BLUE · 先手</span>
+              <strong :title="blueLabel">{{ blueLabel }}</strong>
+              <small>首抢权</small>
+            </div>
+            <span class="ticket-vs">VS</span>
+            <div class="ticket-side red">
+              <span class="ticket-side-kicker">RED · 后手</span>
+              <strong :title="redLabel">{{ redLabel }}</strong>
+              <small>Counter 位</small>
+            </div>
+          </div>
+
+          <dl class="ticket-specs">
+            <div>
+              <dt>英雄池机制</dt>
+              <dd>{{ poolSpec }}</dd>
+            </div>
+            <div>
+              <dt>禁选流程</dt>
+              <dd>{{ ruleSpec }}</dd>
+            </div>
+            <div>
+              <dt>赛后复盘</dt>
+              <dd :class="{ ok: aiConfigured }">
+                {{ aiConfigured ? '五轴模型 + DeepSeek 解读' : '五轴与体系分析（未配密钥）' }}
+              </dd>
+            </div>
+            <div v-if="settings.format === 7">
+              <dt>BO7 特殊规则</dt>
+              <dd class="gold">第 7 局巅峰对决（盲选）</dd>
+            </div>
+          </dl>
+        </div>
+
+        <div class="ticket-footer">
+          <button type="button" class="start-draft" @click="emit('start')">
+            进入 BP 界面<ChevronRight :size="18" />
+          </button>
+          <p class="ticket-note">本地已缓存 133 名英雄 · 系列赛进度自动保存</p>
+        </div>
+      </aside>
+    </main>
   </div>
 </template>

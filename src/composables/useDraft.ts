@@ -243,9 +243,9 @@ export function useDraft(heroes: Hero[]) {
   }
 
   /** 返回是否真的清空了：用户点取消或本来就没操作时为 false */
-  function resetCurrentGame() {
+  function resetCurrentGame(skipConfirm = false) {
     if (!currentGame.value.actions.length) return false
-    if (!window.confirm('仅清空当前小局的 BP 操作，是否继续？')) return false
+    if (!skipConfirm && !window.confirm('仅清空当前小局的 BP 操作，是否继续？')) return false
     const number = currentGame.value.number
     currentGame.value = createGame(number, settings.format)
     pruneAiHistory(number, 0)

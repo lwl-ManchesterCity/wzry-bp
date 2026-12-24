@@ -138,7 +138,7 @@ function isPicked(side: Side, heroId: number) {
             <img :src="row.blue.avatar" :alt="row.blue.name">
             <div class="lineup-hero-meta">
               <strong>{{ row.blue.name }}</strong>
-              <span>{{ heroLaneLabel(row.blue) }}</span>
+              <span>{{ isPicked('blue', row.blue.id) ? '点目标位互换' : heroLaneLabel(row.blue) }}</span>
             </div>
             <em class="lineup-tag" :class="laneTag(row.blue, row.id).tone">{{ laneTag(row.blue, row.id).text }}</em>
             <GripVertical :size="13" class="lineup-grip" />
@@ -146,7 +146,7 @@ function isPicked(side: Side, heroId: number) {
           <span v-else class="lineup-empty">{{ isHidden('blue') ? '阵容待揭晓' : '拖入英雄' }}</span>
         </div>
 
-        <div class="lineup-lane">{{ row.label }}</div>
+        <div class="lineup-lane"><span>{{ row.label }}</span></div>
 
         <div
           class="lineup-cell red"
@@ -168,7 +168,7 @@ function isPicked(side: Side, heroId: number) {
             <em class="lineup-tag" :class="laneTag(row.red, row.id).tone">{{ laneTag(row.red, row.id).text }}</em>
             <div class="lineup-hero-meta">
               <strong>{{ row.red.name }}</strong>
-              <span>{{ heroLaneLabel(row.red) }}</span>
+              <span>{{ isPicked('red', row.red.id) ? '点目标位互换' : heroLaneLabel(row.red) }}</span>
             </div>
             <img :src="row.red.avatar" :alt="row.red.name">
           </div>

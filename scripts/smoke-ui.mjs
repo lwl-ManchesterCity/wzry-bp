@@ -31,8 +31,8 @@ try {
   await page.locator('.complete-summary').waitFor()
   const bluePicks = await page.locator('.team-panel.blue .pick-slot.filled').count()
   const redPicks = await page.locator('.team-panel.red .pick-slot.filled').count()
-  const blueBans = await page.locator('.team-panel.blue .ban-slot img').count()
-  const redBans = await page.locator('.team-panel.red .ban-slot img').count()
+  const blueBans = await page.locator('[data-ban-side="blue"] .ban-slot img').count()
+  const redBans = await page.locator('[data-ban-side="red"] .ban-slot img').count()
   if (bluePicks !== 5 || redPicks !== 5 || blueBans !== 5 || redBans !== 5) {
     throw new Error(`完整 BP 数据异常：蓝 ${bluePicks}P/${blueBans}B，红 ${redPicks}P/${redBans}B`)
   }
@@ -55,11 +55,9 @@ try {
     const message = await page.locator('.review-error').textContent()
     if (!message?.includes('DEEPSEEK_API_KEY')) throw new Error('未配置密钥时缺少明确提示')
   } else {
-    // 主流程：复盘必须带出组合协同与结构区块，缺了说明协同数据没接上
-    await page.locator('.generate-review').click()
+    // 主流程：已配置密钥时打开弹窗自动分析，切到「依据」Tab 核对组合协同区块
     await page.locator('.verdict-card').waitFor({ timeout: 120000 })
-    // 依据在第三层折叠里，先展开再核对
-    await page.locator('.evidence-fold > summary').click()
+    await page.locator('[data-review-tab="evidence"]').click()
     await page.locator('.synergy-basis').waitFor({ timeout: 15000 })
     const structureRows = await page.locator('.struct-metrics').count()
     if (structureRows !== 2) throw new Error(`组合协同区块结构指标应有 2 组，实际 ${structureRows}`)

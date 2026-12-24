@@ -39,7 +39,7 @@ async function playGame(tag) {
     await page.waitForFunction(
       (expected) => {
         const picks = document.querySelectorAll('.team-panel .pick-slot.filled').length
-        const bans = document.querySelectorAll('.team-panel .ban-slot img').length
+        const bans = document.querySelectorAll('.broadcast-bans .ban-slot img').length
         return picks + bans >= expected
       },
       before + 2,
@@ -57,7 +57,7 @@ async function playGame(tag) {
     { side, selector },
   )
   const picks = await read('red', '.pick-slot.filled img')
-  const bans = await read('red', '.ban-slot img')
+  const bans = await page.locator('[data-ban-side="red"] .ban-slot img').evaluateAll((imgs) => imgs.map((img) => img.getAttribute('alt') || ''))
   await page.screenshot({ path: `/tmp/ai-style-${tag}.png`, fullPage: true })
   if (pageErrors.length) throw new Error(`${tag} 浏览器报错：${pageErrors.join('；')}`)
   return { style, picks, bans }

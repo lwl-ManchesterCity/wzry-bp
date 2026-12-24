@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Check, LoaderCircle, Search, ShieldBan, SlidersHorizontal, Swords, X } from 'lucide-vue-next'
+import { Check, LoaderCircle, Search, ShieldBan, X } from 'lucide-vue-next'
 import { CLASS_NAMES, HERO_CLASSES, LANES } from '../data/meta'
 import type { ActionType, Hero } from '../types'
 
@@ -21,11 +21,20 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   select: [heroId: number]
+  confirm: [heroId: number]
 }>()
 
 const query = ref('')
 const classId = ref(0)
 const laneId = ref(0)
+const searchInput = ref<HTMLInputElement | null>(null)
+
+function focusSearch() {
+  searchInput.value?.focus()
+  searchInput.value?.select()
+}
+
+defineExpose({ focusSearch })
 
 const filteredHeroes = computed(() => {
   const keyword = query.value.trim().toLowerCase()
@@ -44,6 +53,8 @@ const availableCount = computed(() => (
   filteredHeroes.value.filter((hero) => !props.unavailableReasons[hero.id]).length
 ))
 
+const hasActiveFilter = computed(() => Boolean(query.value.trim() || classId.value !== 0 || laneId.value !== 0))
+
 function clearFilters() {
   query.value = ''
   classId.value = 0
@@ -54,6 +65,11 @@ function pickHero(hero: Hero) {
   if (props.locked) return
   emit('select', hero.id)
 }
+
+function confirmHero(hero: Hero) {
+  if (props.locked || props.unavailableReasons[hero.id]) return
+  emit('confirm', hero.id)
+}
 </script>
 
 <template>
@@ -63,47 +79,33 @@ function pickHero(hero: Hero) {
       <strong>{{ lockedLabel || 'AI 正在决策' }}</strong>
       <span>对手正在评估阵容协同与禁用价值，稍候自动落子</span>
     </div>
-    <div class="pool-mode-banner">
-      <span class="pool-mode-icon">
-        <ShieldBan v-if="actionType === 'ban'" :size="14" />
-        <Swords v-else :size="14" />
-      </span>
-      <b v-if="complete">征召结束</b>
-      <b v-else>{{ sideName }}{{ actionType === 'ban' ? '禁用阶段' : '选择阶段' }}</b>
-      <span v-if="!complete" class="pool-mode-count">可选 <b>{{ availableCount }}</b> / {{ filteredHeroes.length }}</span>
-      <span v-else class="pool-mode-count">英雄池已锁定</span>
-    </div>
     <template v-if="!complete">
     <div class="pool-toolbar">
-      <label class="search-box">
-        <Search :size="17" />
-        <input v-model="query" placeholder="搜索英雄 / 称号 / 编号" aria-label="搜索英雄">
-        <button v-if="query" title="清空搜索" @click="query = ''"><X :size="14" /></button>
-      </label>
-    </div>
+      <div class="filter-row lane-tabs" aria-label="分路筛选">
+        <button
+          v-for="item in LANES"
+          :key="item.id"
+          :class="{ selected: laneId === item.id }"
+          @click="laneId = item.id"
+        >
+          {{ item.id === 0 ? '全部' : item.label }}
+        </button>
+      </div>
 
-    <div class="filter-row class-filter" aria-label="职业筛选">
-      <button
-        v-for="item in HERO_CLASSES"
-        :key="item.id"
-        :class="{ selected: classId === item.id }"
-        @click="classId = item.id"
-      >
-        {{ item.label }}
-      </button>
-    </div>
+      <div class="pool-toolbar-right">
+        <select v-model.number="classId" class="class-select" aria-label="职业筛选">
+          <option v-for="item in HERO_CLASSES" :key="item.id" :value="item.id">{{ item.label }}</option>
+        </select>
 
-    <div class="filter-row lane-filter">
-      <span><SlidersHorizontal :size="13" />分路</span>
-      <button
-        v-for="item in LANES"
-        :key="item.id"
-        :class="{ selected: laneId === item.id }"
-        @click="laneId = item.id"
-      >
-        {{ item.label.replace('全部', '全部') }}
-      </button>
-      <button class="clear-filter" title="重置全部筛选" @click="clearFilters">重置</button>
+        <label class="search-box">
+          <Search :size="14" />
+          <input ref="searchInput" v-model="query" placeholder="搜英雄 / 称号..." aria-label="搜索英雄">
+          <button v-if="query" title="清空搜索" @click="query = ''"><X :size="13" /></button>
+        </label>
+
+        <button v-if="hasActiveFilter" class="clear-filter" title="重置全部筛选" @click="clearFilters">重置</button>
+        <span class="pool-mode-count"><b>{{ availableCount }}</b>/{{ filteredHeroes.length }}</span>
+      </div>
     </div>
 
     <div v-if="filteredHeroes.length" class="hero-grid">
@@ -113,8 +115,9 @@ function pickHero(hero: Hero) {
         class="hero-card"
         :class="{ selected: selectedId === hero.id, unavailable: unavailableReasons[hero.id] }"
         :disabled="Boolean(unavailableReasons[hero.id])"
-        :title="unavailableReasons[hero.id] || `${hero.name} · ${hero.title}`"
+        :title="unavailableReasons[hero.id] || `${hero.name} · ${hero.title}（双击直接确认）`"
         @click="pickHero(hero)"
+        @dblclick="confirmHero(hero)"
       >
         <span class="avatar-wrap">
           <img :src="hero.avatar" :alt="hero.name" loading="lazy">

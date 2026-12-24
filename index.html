@@ -3,9 +3,22 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#080d16" />
+    <meta name="theme-color" content="#102347" />
     <meta name="description" content="支持 KPL 全局 BP、完整英雄池与 DeepSeek 阵容复盘的职业赛事征召模拟器" />
     <title>wzry-bp · KPL 征召模拟器</title>
+    <script>
+      ;(function () {
+        try {
+          var t = localStorage.getItem('wzry-bp:theme')
+          var theme = t === 'light' ? 'light' : 'dark'
+          document.documentElement.dataset.theme = theme
+          var m = document.querySelector('meta[name="theme-color"]')
+          if (m) m.content = theme === 'light' ? '#eef3fa' : '#102347'
+        } catch (e) {
+          document.documentElement.dataset.theme = 'dark'
+        }
+      })()
+    </script>
   </head>
   <body>
     <div id="app"></div>

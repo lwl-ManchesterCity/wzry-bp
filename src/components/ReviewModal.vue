@@ -5,8 +5,10 @@ import {
   AlertCircle,
   Bot,
   BrainCircuit,
+  Check,
   ChevronDown,
   Clock3,
+  Copy,
   Database,
   Layers,
   LoaderCircle,
@@ -38,6 +40,9 @@ const synergyBasis = ref<SynergyBasis | null>(null)
 const loading = ref(false)
 const error = ref('')
 const responseModel = ref('')
+const activeTab = ref<'verdict' | 'matchup' | 'evidence'>('verdict')
+const copied = ref(false)
+let copyTimer: ReturnType<typeof setTimeout> | null = null
 
 function rateClass(rate: number | null) {
   if (rate === null) return ''
@@ -188,8 +193,29 @@ const metaSections = computed(() => {
 // 第二层只在有对位内容时出现；第三层只在有事实块时出现，避免空标题
 const hasMatchup = computed(() => Boolean(review.value?.matchups.length) || axisRows.value.length > 0 || radarAxes.value.length > 0)
 const hasEvidence = computed(
-  () => closureSections.value.length > 0 || metaSections.value.length > 0 || synergySections.value.length > 0 || Boolean(statsBasis.value),
+  () => closureSections.value.length > 0 || metaSections.value.length > 0 || synergySections.value.length > 0 || Boolean(statsBasis.value) || aiHistoryGames.value.length > 0,
 )
+
+async function copySummary() {
+  if (!review.value) return
+  const r = review.value
+  const lines = [
+    `【wzry-bp 阵容复盘 · 第 ${props.snapshot.currentGame.number} 局 / BO${props.snapshot.settings.format}】`,
+    `${props.snapshot.blueName} ${r.verdict.blueWinRate}% vs ${props.snapshot.redName} ${r.verdict.redWinRate}%（${favoredText.value}）`,
+    `综合判断：${r.verdict.summary}`,
+    '',
+    '本场获胜条件：',
+    ...r.keyFactors.map((f, i) => `${i + 1}. ${f}`),
+  ]
+  try {
+    await navigator.clipboard.writeText(lines.join('\n'))
+    copied.value = true
+    if (copyTimer) clearTimeout(copyTimer)
+    copyTimer = setTimeout(() => { copied.value = false }, 1800)
+  } catch {
+    // 剪贴板不可用时静默忽略
+  }
+}
 
 async function requestReview() {
   loading.value = true
@@ -197,6 +223,7 @@ async function requestReview() {
   review.value = null
   statsBasis.value = null
   synergyBasis.value = null
+  activeTab.value = 'verdict'
   try {
     const response = await fetch('/api/review', {
       method: 'POST',
@@ -223,11 +250,14 @@ function onKeydown(event: KeyboardEvent) {
 onMounted(() => {
   document.addEventListener('keydown', onKeydown)
   document.body.style.overflow = 'hidden'
+  // 已配置密钥时打开弹窗直接开始分析，省去多余引导页点击
+  if (props.aiConfigured) void requestReview()
 })
 
 onUnmounted(() => {
   document.removeEventListener('keydown', onKeydown)
   document.body.style.overflow = ''
+  if (copyTimer) clearTimeout(copyTimer)
 })
 </script>
 
@@ -278,15 +308,56 @@ onUnmounted(() => {
         </div>
 
         <template v-else-if="review">
-          <!-- 第一层 · 结论：谁占优、获胜条件、双方怎么打 -->
-          <section class="review-layer">
-            <header class="layer-head">
-              <span class="layer-index">01</span>
-              <div class="layer-title">
-                <h3>结论</h3>
-                <span>谁占优 · 获胜条件 · 双方打法</span>
-              </div>
-            </header>
+          <!-- 顶部 3-Tab 分层切换 + 复制战报 -->
+          <nav class="review-tabs" role="tablist" aria-label="复盘模块">
+            <div class="review-tab-group">
+              <button
+                type="button"
+                role="tab"
+                data-review-tab="verdict"
+                :aria-selected="activeTab === 'verdict'"
+                :class="{ active: activeTab === 'verdict' }"
+                @click="activeTab = 'verdict'"
+              >
+                核心结论
+              </button>
+              <button
+                v-if="hasMatchup"
+                type="button"
+                role="tab"
+                data-review-tab="matchup"
+                :aria-selected="activeTab === 'matchup'"
+                :class="{ active: activeTab === 'matchup' }"
+                @click="activeTab = 'matchup'"
+              >
+                五轴与对位
+              </button>
+              <button
+                v-if="hasEvidence"
+                type="button"
+                role="tab"
+                data-review-tab="evidence"
+                :aria-selected="activeTab === 'evidence'"
+                :class="{ active: activeTab === 'evidence' }"
+                @click="activeTab = 'evidence'"
+              >
+                依据 &amp; AI 历史
+              </button>
+            </div>
+            <div class="review-tab-actions">
+              <button type="button" class="review-copy-btn" :class="{ copied }" @click="copySummary">
+                <Check v-if="copied" :size="13" />
+                <Copy v-else :size="13" />
+                {{ copied ? '已复制战报' : '复制复盘摘要' }}
+              </button>
+              <button type="button" class="review-copy-btn" :disabled="loading" @click="requestReview">
+                <RefreshCw :size="13" />重新分析
+              </button>
+            </div>
+          </nav>
+
+          <!-- Tab 1 · 核心结论：谁占优、获胜条件、双方怎么打 -->
+          <section v-show="activeTab === 'verdict'" class="review-layer">
 
             <section class="verdict-card">
               <div class="verdict-topline">
@@ -352,15 +423,8 @@ onUnmounted(() => {
             </div>
           </section>
 
-          <!-- 第二层 · 对位：八维画像 + 关键对位联动 + 五轴对局模型 -->
-          <section v-if="hasMatchup" class="review-layer">
-            <header class="layer-head">
-              <span class="layer-index">02</span>
-              <div class="layer-title">
-                <h3>对位</h3>
-                <span>八维阵容画像 · 关键对位 · 五轴对局模型</span>
-              </div>
-            </header>
+          <!-- Tab 2 · 五轴与对位：八维画像 + 关键对位联动 + 五轴对局模型 -->
+          <section v-if="hasMatchup" v-show="activeTab === 'matchup'" class="review-layer">
 
             <section v-if="radarAxes.length" class="radar-basis">
               <header class="synergy-head">
@@ -422,18 +486,9 @@ onUnmounted(() => {
             </section>
           </section>
 
-          <!-- 第三层 · 依据：程序计算的事实块，默认折叠，需要核对时再展开 -->
-          <details v-if="hasEvidence" class="review-layer evidence-fold">
-            <summary class="layer-head">
-              <span class="layer-index">03</span>
-              <div class="layer-title">
-                <h3>依据</h3>
-                <span>程序计算的事实块 · 点击展开核对</span>
-              </div>
-              <span class="fold-hint"><ChevronDown :size="18" /></span>
-            </summary>
-
-            <div class="evidence-body">
+          <!-- Tab 3 · 数据依据 & AI 历史 -->
+          <section v-if="hasEvidence" v-show="activeTab === 'evidence'" class="review-layer">
+            <div class="evidence-body flat">
               <section v-if="closureSections.length" class="closure-basis">
                 <header class="synergy-head">
                   <h3><Route :size="16" />体系闭环度与胜利路径</h3>
@@ -601,16 +656,67 @@ onUnmounted(() => {
                 </p>
               </section>
             </div>
-          </details>
+
+            <!-- AI 选人历史放在依据 Tab 内，有复盘时免滚动直接看 -->
+            <details v-if="aiHistoryGames.length" class="ai-history-fold" open>
+              <summary class="layer-head">
+                <span class="layer-index"><Bot :size="16" /></span>
+                <div class="layer-title">
+                  <h3>AI 选人历史</h3>
+                  <span>逐手候选与理由 · 刷新页面后仍保留</span>
+                </div>
+                <span class="fold-hint"><ChevronDown :size="18" /></span>
+              </summary>
+              <div class="ai-history-body">
+                <section v-for="game in aiHistoryGames" :key="game.gameNumber" class="ai-history-game">
+                  <header><b>第 {{ game.gameNumber }} 局</b><span>{{ game.turns.length }} 手</span></header>
+                  <details v-for="turn in game.turns" :key="`${turn.gameNumber}-${turn.step}`" class="ai-history-turn">
+                    <summary>
+                      <span class="ai-history-step" :class="turn.type">{{ turn.type === 'ban' ? '禁' : '选' }}{{ turn.ordinal }}</span>
+                      <img v-if="heroMap.get(turn.heroId)" :src="heroMap.get(turn.heroId)!.avatar" :alt="turn.heroName">
+                      <b>{{ turn.heroName }}</b>
+                      <span class="ai-history-reason">{{ turn.reason }}</span>
+                      <span class="ai-history-engine">{{ turn.engine === 'deepseek' ? '模型' : turn.engine === 'fallback' ? '兜底' : '规则' }}</span>
+                      <span class="ai-history-cands">{{ turn.shortlist.length }} 候选</span>
+                    </summary>
+                    <div v-if="turn.shortlist.length" class="ai-history-candidates">
+                      <div class="ai-history-caption">
+                        共 {{ turn.shortlist.length }} 个候选
+                        <template v-if="chosenRank(turn)">
+                          · AI 选中第 {{ chosenRank(turn) }}<template v-if="scoreGap(turn) < 0">，比规则首选低 {{ -scoreGap(turn) }}</template><template v-else-if="scoreGap(turn) > 0">，比规则首选高 {{ scoreGap(turn) }}</template>
+                        </template>
+                      </div>
+                      <div
+                        v-for="(cand, index) in turn.shortlist"
+                        :key="cand.heroId"
+                        class="ai-history-cand"
+                        :class="{ chosen: cand.heroId === turn.heroId }"
+                      >
+                        <span class="ai-history-rank">{{ index + 1 }}</span>
+                        <img :src="heroMap.get(cand.heroId)?.avatar" :alt="cand.name" loading="lazy">
+                        <b>{{ cand.name }}</b>
+                        <span class="ai-history-lane">{{ cand.lane }}</span>
+                        <span class="ai-history-score">{{ cand.score }}</span>
+                        <div class="ai-history-cand-body">
+                          <span v-if="planText(cand)" class="ai-history-plan" :title="planText(cand)">{{ planText(cand) }}</span>
+                          <span v-if="cand.reasons.length" class="ai-history-reasons" :title="cand.reasons.join('；')">{{ cand.reasons.join('；') }}</span>
+                        </div>
+                      </div>
+                    </div>
+                    <p v-else class="ai-history-empty">这一手没有候选依据（规则兜底或超时落子）</p>
+                  </details>
+                </section>
+              </div>
+            </details>
+          </section>
 
           <div class="review-footer">
             <span>AI 结论仅供阵容讨论，实际对局还受选手状态、版本与执行影响。</span>
-            <button :disabled="loading" @click="requestReview"><RefreshCw :size="15" />重新分析</button>
           </div>
         </template>
 
-        <!-- AI 选人历史：客户端存档，不依赖复盘接口，没配密钥也能逐手看 -->
-        <details v-if="aiHistoryGames.length" class="ai-history-fold">
+        <!-- 未配密钥时，依然在引导页下方保留 AI 选人历史查看入口 -->
+        <details v-if="!review && aiHistoryGames.length" class="ai-history-fold">
           <summary class="layer-head">
             <span class="layer-index"><Bot :size="16" /></span>
             <div class="layer-title">

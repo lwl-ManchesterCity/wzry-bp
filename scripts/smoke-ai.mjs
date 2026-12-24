@@ -41,7 +41,7 @@ try {
     await page.waitForFunction(
       (expected) => {
         const picks = document.querySelectorAll('.team-panel .pick-slot.filled').length
-        const bans = document.querySelectorAll('.team-panel .ban-slot img').length
+        const bans = document.querySelectorAll('.broadcast-bans .ban-slot img').length
         return picks + bans >= expected
       },
       before + 2,
@@ -52,8 +52,8 @@ try {
   await page.locator('.complete-summary').waitFor({ timeout: 90000 })
   const bluePicks = await page.locator('.team-panel.blue .pick-slot.filled').count()
   const redPicks = await page.locator('.team-panel.red .pick-slot.filled').count()
-  const blueBans = await page.locator('.team-panel.blue .ban-slot img').count()
-  const redBans = await page.locator('.team-panel.red .ban-slot img').count()
+  const blueBans = await page.locator('[data-ban-side="blue"] .ban-slot img').count()
+  const redBans = await page.locator('[data-ban-side="red"] .ban-slot img').count()
   if (bluePicks !== 5 || redPicks !== 5 || blueBans !== 5 || redBans !== 5) {
     throw new Error(`人机对局数据异常：蓝 ${bluePicks}P/${blueBans}B，红 ${redPicks}P/${redBans}B`)
   }

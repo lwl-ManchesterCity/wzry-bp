@@ -1,18 +1,22 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   ArrowRight,
   BrainCircuit,
+  ChevronDown,
   ChevronLeft,
   Download,
   Eye,
   FileClock,
+  Moon,
   RotateCcw,
   Settings2,
   ShieldBan,
+  Sun,
   Swords,
 } from 'lucide-vue-next'
 import AiCandidatePanel from './components/AiCandidatePanel.vue'
+import ConfirmDialog from './components/ConfirmDialog.vue'
 import HeroPool from './components/HeroPool.vue'
 import LineupBoard from './components/LineupBoard.vue'
 import ReviewModal from './components/ReviewModal.vue'
@@ -20,6 +24,7 @@ import SetupScreen from './components/SetupScreen.vue'
 import TeamPanel from './components/TeamPanel.vue'
 import { useAiTurn } from './composables/useAiTurn'
 import { useDraft } from './composables/useDraft'
+import { useTheme } from './composables/useTheme'
 import heroesData from './data/heroes.json'
 import { heroLaneLabel } from './data/meta'
 import { getSteps } from './engine/draft'
@@ -64,16 +69,36 @@ const {
 } = draft
 const { aiThinking, aiNote, aiStyle, aiSeriesPlan, aiShortlist, aiChosenId, runAiTurn, cancelAi } = useAiTurn(heroes, draft)
 
+const { theme, toggleTheme } = useTheme()
 const screen = ref<'lobby' | 'draft'>('lobby')
 const reviewOpen = ref(false)
+const historyOpen = ref(false)
 const aiConfigured = ref(false)
 const aiModel = ref('deepseek-chat')
+const heroPoolRef = ref<{ focusSearch: () => void } | null>(null)
+
+interface ConfirmRequest {
+  title: string
+  message: string
+  confirmLabel: string
+  danger?: boolean
+  onConfirm: () => void
+}
+const confirmDialog = ref<ConfirmRequest | null>(null)
+
+function askConfirm(req: ConfirmRequest) {
+  confirmDialog.value = req
+}
+
+function runConfirm() {
+  const fn = confirmDialog.value?.onConfirm
+  confirmDialog.value = null
+  fn?.()
+}
 
 const isAiGame = computed(() => settings.opponent === 'ai')
 const aiName = computed(() => (settings.humanSide === 'blue' ? redName.value : blueName.value))
-const humanName = computed(() => (settings.humanSide === 'blue' ? blueName.value : redName.value))
 const modeLabel = computed(() => (settings.mode === 'global' ? 'KPL 全局 BP' : '普通单局'))
-const rulesetLabel = computed(() => (settings.ruleset === 'kpl2026' ? 'KPL 2026 · 5 Ban' : '经典 · 4 Ban'))
 const poolLocked = computed(() => isAiGame.value && (aiThinking.value || aiTurn.value))
 const aiThinkingLabel = computed(() => (aiStyle.value ? `${aiName.value} 正在按「${aiStyle.value.label}」思考` : `${aiName.value} 正在思考`))
 
@@ -86,6 +111,9 @@ const blueUsed = computed(() => toHeroes([...globalUsed('blue')]))
 const redUsed = computed(() => toHeroes([...globalUsed('red')]))
 const selectedHero = computed(() => selectedHeroId.value ? heroMap.get(selectedHeroId.value) ?? null : null)
 const banCount = computed(() => settings.ruleset === 'kpl2026' ? 5 : 4)
+const blueBanSlots = computed(() => Array.from({ length: banCount.value }, (_, index) => blueBans.value[index] ?? null))
+const redBanSlots = computed(() => Array.from({ length: banCount.value }, (_, index) => redBans.value[index] ?? null))
+const banSplit = 2
 const totalSteps = computed(() => getSteps(settings.ruleset).length)
 const isSeriesEnd = computed(() => complete.value && currentGame.value.number >= settings.format)
 
@@ -120,11 +148,6 @@ const phaseLabel = computed(() => {
   if (complete.value) return 'DRAFT COMPLETE'
   if (currentGame.value.isPeak) return 'ULTIMATE BATTLE'
   return activeType.value === 'ban' ? 'BAN PHASE' : 'PICK PHASE'
-})
-
-const phaseMeta = computed(() => {
-  if (currentGame.value.isPeak) return 'FREE PICK'
-  return settings.ruleset === 'kpl2026' ? '5 BAN · 2+3' : '4 BAN · 2+2'
 })
 
 const stages = computed(() => {
@@ -195,10 +218,19 @@ function clearAiPanel() {
 
 // 开场页改任何设置都意味着换一局，已有进度需要确认
 function handleSetupChange(patch: Partial<SeriesSettings>) {
-  if (hasAnyProgress() && !window.confirm('修改对局设置会清空当前系列赛，是否继续？')) return
-  Object.assign(settings, patch)
-  resetSeries()
-  clearAiPanel()
+  const apply = () => {
+    Object.assign(settings, patch)
+    resetSeries()
+    clearAiPanel()
+  }
+  if (!hasAnyProgress()) return apply()
+  askConfirm({
+    title: '修改对局设置？',
+    message: '修改对局设置会清空当前系列赛记录，是否继续？',
+    confirmLabel: '确认修改',
+    danger: true,
+    onConfirm: apply,
+  })
 }
 
 function startDraft() {
@@ -221,11 +253,20 @@ function startDraft() {
 }
 
 function backToSetup() {
-  if (hasAnyProgress() && !window.confirm('返回设置会清空当前系列赛，是否继续？')) return
-  cancelAi()
-  resetSeries()
-  clearAiPanel()
-  screen.value = 'lobby'
+  const apply = () => {
+    cancelAi()
+    resetSeries()
+    clearAiPanel()
+    screen.value = 'lobby'
+  }
+  if (!hasAnyProgress()) return apply()
+  askConfirm({
+    title: '返回对局设置？',
+    message: '返回设置将清空当前系列赛进度，是否继续？',
+    confirmLabel: '确认返回',
+    danger: true,
+    onConfirm: apply,
+  })
 }
 
 function handleUndo() {
@@ -239,9 +280,18 @@ function handleNextGame() {
   clearAiPanel()
 }
 
-// 重开本局只在真的清空后清面板；用户点取消时保持原样
+// 重开本局通过统一主题弹窗确认
 function handleResetCurrentGame() {
-  if (resetCurrentGame()) clearAiPanel()
+  if (!currentGame.value.actions.length) return
+  askConfirm({
+    title: '重开当前小局？',
+    message: '仅清空当前小局的 BP 操作，已归档小局不受影响。',
+    confirmLabel: '确认重开',
+    danger: true,
+    onConfirm: () => {
+      if (resetCurrentGame(true)) clearAiPanel()
+    },
+  })
 }
 
 watch(
@@ -254,10 +304,44 @@ watch(
 )
 
 function requestResetSeries() {
-  const hasProgress = previousGames.value.length > 0 || currentGame.value.actions.length > 0
-  if (hasProgress && !window.confirm('将清空全部小局记录并新建系列赛，是否继续？')) return
-  resetSeries()
-  clearAiPanel()
+  const apply = () => {
+    resetSeries()
+    clearAiPanel()
+  }
+  if (!hasAnyProgress()) return apply()
+  askConfirm({
+    title: '新建系列赛？',
+    message: '将清空全部小局记录并开始新一轮系列赛，是否继续？',
+    confirmLabel: '确认新建',
+    danger: true,
+    onConfirm: apply,
+  })
+}
+
+function handleGlobalKeydown(event: KeyboardEvent) {
+  if (screen.value !== 'draft' || reviewOpen.value || confirmDialog.value) return
+  const target = event.target as HTMLElement | null
+  const inInput = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')
+
+  // Cmd/Ctrl + Z 撤销
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z' && !event.shiftKey && !inInput) {
+    if (currentGame.value.actions.length) {
+      event.preventDefault()
+      handleUndo()
+    }
+    return
+  }
+  // '/' 快速聚焦搜索框
+  if (event.key === '/' && !inInput && !complete.value) {
+    event.preventDefault()
+    heroPoolRef.value?.focusSearch()
+    return
+  }
+  // Enter 确认当前已选英雄
+  if (event.key === 'Enter' && !inInput && !complete.value && selectedHero.value && !poolLocked.value) {
+    event.preventDefault()
+    confirmHero(selectedHero.value.id)
+  }
 }
 
 function openReview() {
@@ -278,6 +362,7 @@ watch(peakSide, () => {
 })
 
 onMounted(async () => {
+  document.addEventListener('keydown', handleGlobalKeydown)
   // 本机有存档就直接回到对局，刷新页面不丢系列赛
   if (hasAnyProgress()) screen.value = 'draft'
   try {
@@ -288,6 +373,10 @@ onMounted(async () => {
   } catch {
     aiConfigured.value = false
   }
+})
+
+onUnmounted(() => {
+  document.removeEventListener('keydown', handleGlobalKeydown)
 })
 </script>
 
@@ -304,43 +393,152 @@ onMounted(async () => {
   <div v-else class="app-shell" :class="[`action-${activeType}`, `side-${activeSide}`, { 'is-complete': complete, 'is-peak': currentGame.isPeak, 'is-ai': isAiGame }]">
     <header class="topbar">
       <div class="brand">
-        <span class="brand-mark"><Swords :size="20" /></span>
+        <span class="brand-mark"><Swords :size="18" /></span>
         <div class="brand-text">
           <strong><span class="brand-lower">lwl</span> BP</strong>
           <span>Draft Lab</span>
         </div>
       </div>
 
-      <div class="topbar-controls">
-        <div class="draft-config">
-          <b>{{ modeLabel }}</b>
-          <span>BO{{ settings.format }}</span>
-          <span>{{ rulesetLabel }}</span>
-          <em v-if="isAiGame" class="config-matchup">
-            <span class="config-side">{{ humanName }}</span>
-            <i>VS</i>
-            <span class="config-ai">{{ aiName }}</span>
-          </em>
-        </div>
+      <div class="topbar-center">
+        <button
+          type="button"
+          class="series-pill match-ribbon"
+          :class="{ open: historyOpen }"
+          title="查看系列赛记录"
+          @click="historyOpen = !historyOpen"
+        >
+          <strong>第 {{ currentGame.number }} 局 <i>/</i> BO{{ settings.format }}</strong>
+          <span class="pill-sep">·</span>
+          <span>{{ modeLabel }}</span>
+          <span v-if="currentGame.isPeak" class="peak-ribbon">巅峰对决</span>
+          <ChevronDown :size="13" class="pill-chevron" />
+        </button>
+
+        <transition name="select-pop">
+          <div v-if="historyOpen" class="series-popover" @click.stop>
+            <header>
+              <span><FileClock :size="14" />系列赛记录（BO{{ settings.format }}）</span>
+              <b>{{ previousGames.length }} 局已归档 · 当前第 {{ currentGame.number }} 局</b>
+            </header>
+            <div class="history-games">
+              <article v-for="game in recordedGames" :key="game.number" :class="{ current: game.number === currentGame.number }">
+                <div class="history-game-number"><span>GAME</span><strong>0{{ game.number }}</strong></div>
+                <div class="history-lineup blue">
+                  <template v-for="(hero, index) in lineupSlots(game, 'blue')" :key="`${game.number}-b-${index}`">
+                    <img v-if="hero" :src="hero.avatar" :alt="hero.name" :title="hero.name">
+                    <span v-else class="lineup-empty" />
+                  </template>
+                </div>
+                <span class="history-vs">VS</span>
+                <div class="history-lineup red">
+                  <template v-for="(hero, index) in lineupSlots(game, 'red')" :key="`${game.number}-r-${index}`">
+                    <img v-if="hero" :src="hero.avatar" :alt="hero.name" :title="hero.name">
+                    <span v-else class="lineup-empty" />
+                  </template>
+                </div>
+                <span class="history-state">{{ game.completedAt ? '已完成' : '进行中' }}</span>
+              </article>
+            </div>
+          </div>
+        </transition>
       </div>
 
       <div class="topbar-actions">
         <span v-if="storageError" class="storage-warn" title="浏览器存储不可用，刷新会丢失当前系列赛；请用右侧导出 JSON 留存"><i />记录未保存</span>
         <span class="ai-status" :class="{ configured: aiConfigured }" :title="aiModel"><i />DeepSeek {{ aiConfigured ? '已配置' : '待配置' }}</span>
-        <button class="icon-button" title="导出 BP 记录" @click="exportSeries"><Download :size="18" /></button>
+        <button
+          class="icon-button theme-toggle"
+          :title="theme === 'dark' ? '切换浅色主题' : '切换深色主题'"
+          :aria-label="theme === 'dark' ? '切换浅色主题' : '切换深色主题'"
+          @click="toggleTheme"
+        >
+          <Sun v-if="theme === 'dark'" :size="17" />
+          <Moon v-else :size="17" />
+        </button>
+        <button class="icon-button" title="导出 BP 记录" @click="exportSeries"><Download :size="17" /></button>
         <button class="setup-back" title="返回对局设置" @click="backToSetup"><Settings2 :size="15" />设置</button>
         <button class="new-series" @click="requestResetSeries"><RotateCcw :size="15" />新建系列赛</button>
       </div>
     </header>
 
-    <div class="match-ribbon">
-      <span>{{ settings.mode === 'global' ? 'GLOBAL BAN / PICK' : 'SINGLE DRAFT' }}</span>
-      <strong>第 {{ currentGame.number }} 局 <i>/</i> BO{{ settings.format }}</strong>
-      <span v-if="currentGame.isPeak" class="peak-ribbon">巅峰对决</span>
-      <span v-else>{{ settings.ruleset === 'kpl2026' ? '2026 征召顺序' : '经典征召顺序' }}</span>
-    </div>
+    <!-- KPL 赛事直播台记分牌：两侧 Ban 条 + 中央当前手数与进度 -->
+    <section class="broadcast-bar">
+      <div v-if="!currentGame.isPeak" class="broadcast-bans blue" data-ban-side="blue">
+        <span class="broadcast-ban-label">蓝 BAN</span>
+        <div class="ban-grid">
+          <template v-for="(hero, index) in blueBanSlots" :key="`bb-${index}`">
+            <span v-if="index === banSplit" class="ban-divider" />
+            <div
+              class="ban-slot"
+              :class="{ next: !complete && activeSide === 'blue' && activeType === 'ban' && index === blueBans.length }"
+              :title="hero?.name || `蓝方第 ${index + 1} 禁`"
+            >
+              <template v-if="hero">
+                <img :src="hero.avatar" :alt="hero.name">
+                <span class="ban-slash" />
+              </template>
+              <span v-else>{{ index + 1 }}</span>
+            </div>
+          </template>
+        </div>
+      </div>
+      <div v-else class="broadcast-peak-tag blue">巅峰对决 · 无 Ban</div>
 
-    <main class="draft-layout">
+      <div class="broadcast-center">
+        <div class="broadcast-status">
+          <span class="broadcast-phase-badge" :class="complete ? 'complete' : activeType">
+            <ShieldBan v-if="activeType === 'ban' && !complete" :size="13" />
+            <Swords v-else :size="13" />
+            {{ phaseLabel }}
+            <em v-if="!complete && !currentGame.isPeak">· {{ Math.min(currentGame.actions.length + 1, totalSteps) }}/{{ totalSteps }}</em>
+          </span>
+          <h1 class="broadcast-title">{{ statusLabel }}</h1>
+          <div class="broadcast-actions">
+            <button :disabled="!currentGame.actions.length" title="撤销上一步" @click="handleUndo"><ChevronLeft :size="14" />撤销</button>
+            <button :disabled="!currentGame.actions.length" title="重置当前小局" @click="handleResetCurrentGame"><RotateCcw :size="13" />重开</button>
+          </div>
+        </div>
+        <div class="stage-track">
+          <div
+            v-for="stage in stages"
+            :key="stage.label"
+            class="stage-item"
+            :style="{ flexGrow: stage.end - stage.start, flexBasis: 0 }"
+            :class="{
+              done: currentGame.isPeak ? complete : currentGame.actions.length >= stage.end,
+              active: currentGame.isPeak ? !complete : currentGame.actions.length >= stage.start && currentGame.actions.length < stage.end,
+            }"
+          >
+            <i :title="stage.label" />
+          </div>
+          <b>{{ progress }}%</b>
+        </div>
+      </div>
+
+      <div v-if="!currentGame.isPeak" class="broadcast-bans red" data-ban-side="red">
+        <div class="ban-grid">
+          <template v-for="(hero, index) in redBanSlots" :key="`rb-${index}`">
+            <span v-if="index === banSplit" class="ban-divider" />
+            <div
+              class="ban-slot"
+              :class="{ next: !complete && activeSide === 'red' && activeType === 'ban' && index === redBans.length }"
+              :title="hero?.name || `红方第 ${index + 1} 禁`"
+            >
+              <template v-if="hero">
+                <img :src="hero.avatar" :alt="hero.name">
+                <span class="ban-slash" />
+              </template>
+              <span v-else>{{ index + 1 }}</span>
+            </div>
+          </template>
+        </div>
+        <span class="broadcast-ban-label">红 BAN</span>
+      </div>
+      <div v-else class="broadcast-peak-tag red">秘密选人 · 同时揭晓</div>
+    </section>
+
+    <main class="draft-layout" @click="historyOpen = false">
       <TeamPanel
         side="blue"
         :name="blueName"
@@ -358,38 +556,6 @@ onMounted(async () => {
       />
 
       <section class="draft-center">
-        <header class="phase-header">
-          <div class="phase-mode-icon">
-            <ShieldBan v-if="activeType === 'ban' && !complete" :size="21" />
-            <Swords v-else :size="21" />
-          </div>
-          <div class="phase-copy">
-            <span class="phase-kicker">{{ phaseLabel }}<i v-if="!complete && !currentGame.isPeak"> · STEP {{ Math.min(currentGame.actions.length + 1, totalSteps) }} / {{ totalSteps }}</i></span>
-            <h1>{{ statusLabel }}</h1>
-          </div>
-          <span v-if="!complete" class="phase-type-pill">{{ phaseMeta }}</span>
-          <div class="phase-actions">
-            <button :disabled="!currentGame.actions.length" title="撤销上一步" @click="handleUndo"><ChevronLeft :size="16" />撤销</button>
-            <button :disabled="!currentGame.actions.length" title="重置当前小局" @click="handleResetCurrentGame"><RotateCcw :size="15" />重开本局</button>
-          </div>
-        </header>
-
-        <div class="stage-track">
-          <div
-            v-for="stage in stages"
-            :key="stage.label"
-            class="stage-item"
-            :style="{ flexGrow: stage.end - stage.start, flexBasis: 0 }"
-            :class="{
-              done: currentGame.isPeak ? complete : currentGame.actions.length >= stage.end,
-              active: currentGame.isPeak ? !complete : currentGame.actions.length >= stage.start && currentGame.actions.length < stage.end,
-            }"
-          >
-            <span>{{ stage.label }}</span><i />
-          </div>
-          <b>{{ progress }}%</b>
-        </div>
-
         <div v-if="currentGame.isPeak" class="peak-selector">
           <div class="peak-tabs">
             <button :class="{ active: peakSide === 'blue' }" @click="peakSide = 'blue'">
@@ -417,6 +583,7 @@ onMounted(async () => {
 
         <HeroPool
           v-if="!complete"
+          ref="heroPoolRef"
           :heroes="heroes"
           :unavailable-reasons="unavailableReasons"
           :selected-id="selectedHeroId"
@@ -429,6 +596,7 @@ onMounted(async () => {
           :locked="poolLocked"
           :locked-label="aiThinkingLabel"
           @select="selectedHeroId = $event"
+          @confirm="confirmHero($event)"
         />
 
         <LineupBoard
@@ -463,7 +631,8 @@ onMounted(async () => {
                 <strong>{{ aiName }} 正在禁选</strong><span>对手决策完成后会自动落子，无需操作</span>
               </div>
               <div v-else>
-                <strong>从上方选择一名英雄</strong><span>点击英雄卡片预览，再确认操作</span>
+                <strong>从上方选择一名英雄</strong>
+                <span class="hotkey-hint">双击直选 · <kbd>Enter</kbd> 确认 · <kbd>/</kbd> 搜索 · <kbd>⌘Z</kbd> 撤销</span>
               </div>
             </div>
             <button class="confirm-action" :disabled="!selectedHero || poolLocked" @click="selectedHero && confirmHero(selectedHero.id)">
@@ -503,29 +672,6 @@ onMounted(async () => {
       />
     </main>
 
-    <section class="series-history">
-      <header><span><FileClock :size="15" />系列赛记录</span><b>{{ previousGames.length }} 局已归档 · 当前第 {{ currentGame.number }} 局</b></header>
-      <div class="history-games">
-        <article v-for="game in recordedGames" :key="game.number" :class="{ current: game.number === currentGame.number }">
-          <div class="history-game-number"><span>GAME</span><strong>0{{ game.number }}</strong></div>
-          <div class="history-lineup blue">
-            <template v-for="(hero, index) in lineupSlots(game, 'blue')" :key="`${game.number}-b-${index}`">
-              <img v-if="hero" :src="hero.avatar" :alt="hero.name" :title="hero.name">
-              <span v-else class="lineup-empty" />
-            </template>
-          </div>
-          <span class="history-vs">VS</span>
-          <div class="history-lineup red">
-            <template v-for="(hero, index) in lineupSlots(game, 'red')" :key="`${game.number}-r-${index}`">
-              <img v-if="hero" :src="hero.avatar" :alt="hero.name" :title="hero.name">
-              <span v-else class="lineup-empty" />
-            </template>
-          </div>
-          <span class="history-state">{{ game.completedAt ? '已完成' : '进行中' }}</span>
-        </article>
-      </div>
-    </section>
-
     <footer class="app-footer">
       <span>英雄数据与头像来源：王者荣耀官方网站 · 133 名英雄本地缓存</span>
       <span>BP 记录自动保存在本机浏览器，可通过右上角导出 JSON</span>
@@ -537,6 +683,16 @@ onMounted(async () => {
       :ai-configured="aiConfigured"
       :ai-history="aiHistory"
       @close="reviewOpen = false"
+    />
+
+    <ConfirmDialog
+      v-if="confirmDialog"
+      :title="confirmDialog.title"
+      :message="confirmDialog.message"
+      :confirm-label="confirmDialog.confirmLabel"
+      :danger="confirmDialog.danger"
+      @confirm="runConfirm"
+      @cancel="confirmDialog = null"
     />
   </div>
 </template>

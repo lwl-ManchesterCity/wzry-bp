@@ -69,24 +69,26 @@ const isDuplicatePlan = (index: number) => {
     <Bot :size="13" />
     <span class="ai-note-text"><b>{{ name }}</b> 上一手：{{ note }}</span>
     <button
-      v-if="shortlist.length"
+      v-if="shortlist.length || aiStyle || planText"
       class="ai-cand-toggle"
       :class="{ open: candOpen }"
-      :title="candOpen ? '收起候选依据' : '看看它在哪几个里挑的'"
+      :title="candOpen ? '收起教练透视' : '展开查看 AI 本局思路、藏招与候选依据'"
       @click="candOpen = !candOpen"
     >
-      候选依据 {{ shortlist.length }}<ChevronDown :size="11" />
+      教练透视<template v-if="shortlist.length"> · {{ shortlist.length }}</template><ChevronDown :size="11" />
     </button>
-    <span v-if="aiStyle" class="ai-style-chip" :title="aiStyle.summary">本局思路 · {{ aiStyle.label }}</span>
-    <span v-if="planText" class="ai-style-chip plan" title="系列赛排期：最强体系留到最后一局，其余局按序号轮转">{{ planText }}</span>
   </div>
 
-  <div v-if="candOpen && shortlist.length" class="ai-cand-panel" :class="side">
-    <div class="ai-cand-head">
+  <div v-if="candOpen && (shortlist.length || aiStyle || planText)" class="ai-cand-panel" :class="side">
+    <div v-if="aiStyle || planText" class="ai-coach-chips">
+      <span v-if="aiStyle" class="ai-style-chip" :title="aiStyle.summary">本局思路 · {{ aiStyle.label }}</span>
+      <span v-if="planText" class="ai-style-chip plan" title="系列赛排期：最强体系留到最后一局，其余局按序号轮转">{{ planText }}</span>
+    </div>
+    <div v-if="shortlist.length" class="ai-cand-head">
       <span>{{ candCaption }}</span>
       <span class="ai-cand-hint">评分是五人整队综合分，不是单个英雄强度</span>
     </div>
-    <ul class="ai-cand-list">
+    <ul v-if="shortlist.length" class="ai-cand-list">
       <li
         v-for="(cand, index) in shortlist"
         :key="cand.heroId"
