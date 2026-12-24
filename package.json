@@ -1,14 +1,11 @@
 {
   "name": "wzry-bp",
   "private": true,
-  "version": "2.0.0",
+  "version": "3.0.0",
   "type": "module",
   "scripts": {
-    "dev": "concurrently -n web,api -c cyan,magenta \"npm:dev:client\" \"npm:dev:server\"",
-    "dev:client": "vite",
-    "dev:server": "node --watch --env-file-if-exists=.env server/index.mjs",
+    "dev": "vite",
     "build": "vue-tsc -b && vite build",
-    "start": "node --env-file-if-exists=.env server/index.mjs",
     "preview": "vite preview",
     "test": "vitest run",
     "test:ui": "node scripts/smoke-ui.mjs",

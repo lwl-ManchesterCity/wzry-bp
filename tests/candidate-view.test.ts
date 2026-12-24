@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { toCandidateView } from '../server/candidate-view.mjs'
+import { toCandidateView } from '../shared/core/candidate-view.mjs'
 
 describe('toCandidateView', () => {
   it('保持服务端给的名次，不按评分重排（第 1 个是规则首选）', () => {

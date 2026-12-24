@@ -6,8 +6,8 @@
  * Ban：分别计算对手“能拿候选”和“候选被禁”后的最佳阵容，分差才是禁用收益。
  */
 
-import { DRAFT_STYLES, seededUnit } from '../shared/styles.mjs'
-import { solveLineup, LANE_LABEL } from '../shared/lanes.mjs'
+import { DRAFT_STYLES, seededUnit } from '../styles.mjs'
+import { solveLineup, LANE_LABEL } from '../lanes.mjs'
 
 const LANES = ['对抗路', '打野', '中路', '发育路', '游走']
 const LANE_ID_BY_LABEL = Object.fromEntries(

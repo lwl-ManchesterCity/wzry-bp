@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { createSynergyEngine, RADAR_KEYS } from '../server/synergy.mjs'
+import { createSynergyEngine, RADAR_KEYS } from '../shared/core/synergy.mjs'
 import type { Hero } from '../src/types'
 
 const root = path.resolve(__dirname, '..')
@@ -17,19 +17,17 @@ beforeAll(() => {
 const LINEUP = [112, 509, 537, 531, 136]
 
 describe('八维雷达底层量', () => {
-  it('raw 与 structure 同口径：求和 / 阈值计数(>=3) / 机动均值', () => {
+  it('raw 与新口径一致：front/poke/sustain/control 求和、engage/peel/burst 加权求和、机动均值', () => {
     const { structure } = engine.analyzeTeam(LINEUP, [])
     const { raw } = engine.radarProfile(LINEUP)
-    expect(raw).toEqual([
-      structure.front,
-      structure.engageCount,
-      structure.strongPeelCount,
-      structure.pokeScore,
-      structure.burstCount,
-      structure.sustainScore,
-      structure.mobilityAvg,
-      structure.controlScore,
-    ])
+    expect(raw[0]).toBe(structure.front)
+    expect(raw[1]).toBeGreaterThanOrEqual(structure.engageCount * 3)
+    expect(raw[2]).toBeGreaterThanOrEqual(structure.strongPeelCount * 3)
+    expect(raw[3]).toBe(structure.pokeScore)
+    expect(raw[4]).toBeGreaterThanOrEqual(structure.burstCount * 3)
+    expect(raw[5]).toBe(structure.sustainScore)
+    expect(raw[6]).toBe(structure.mobilityAvg)
+    expect(raw[7]).toBe(structure.controlScore)
   })
 
   it('轴顺序与 RADAR_KEYS 一致，共 8 维', () => {
@@ -79,6 +77,7 @@ describe('八维雷达百分位归一', () => {
   it('零能力归 0：原始值为 0 的轴百分位必须为 0（严格小于口径）', () => {
     const samples = [
       LINEUP,
+      [106, 109, 111, 112, 116],
       [112, 509, 537, 531, 109],
       [157, 189, 531, 537, 136],
       [166, 167, 111, 312, 184],

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { createSynergyEngine } from '../server/synergy.mjs'
-import { judgeComposition, compareComposition, judgeWinPaths, metaUsagePolicy, checkVerdictConsistency, repairReviewConsistency } from '../server/composition.mjs'
-import { createMetaModel } from '../server/meta-strength.mjs'
+import { createSynergyEngine } from '../shared/core/synergy.mjs'
+import { judgeComposition, compareComposition, judgeWinPaths, metaUsagePolicy, checkVerdictConsistency, repairReviewConsistency } from '../shared/core/composition.mjs'
+import { createMetaModel } from '../shared/core/meta-strength.mjs'
 import type { Hero } from '../src/types'
 
 /**

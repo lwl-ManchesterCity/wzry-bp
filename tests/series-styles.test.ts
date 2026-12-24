@@ -1,9 +1,9 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { createSynergyEngine } from '../server/synergy.mjs'
-import { createDraftAdvisor } from '../server/ai-draft.mjs'
-import { measureStyleRanking } from '../server/style-ranking.mjs'
+import { createSynergyEngine } from '../shared/core/synergy.mjs'
+import { createDraftAdvisor } from '../shared/core/ai-draft.mjs'
+import { measureStyleRanking } from '../shared/core/style-ranking.mjs'
 import { DRAFT_STYLES, planSeriesStyles, styleForGame } from '../shared/styles.mjs'
 import type { Hero } from '../src/types'
 

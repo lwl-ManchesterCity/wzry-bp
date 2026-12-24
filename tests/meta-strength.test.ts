@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { createMetaModel, describeMembers } from '../server/meta-strength.mjs'
+import { createMetaModel, describeMembers } from '../shared/core/meta-strength.mjs'
 import type { Hero } from '../src/types'
 
 /**

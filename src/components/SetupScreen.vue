@@ -6,8 +6,7 @@ import type { MatchFormat, Opponent, SeriesSettings, Side } from '../types'
 
 const props = defineProps<{
   settings: SeriesSettings
-  aiConfigured: boolean
-  model: string
+  coachName: string
 }>()
 
 const emit = defineEmits<{
@@ -41,7 +40,7 @@ function setFormat(format: MatchFormat) {
   emit('change', { format })
 }
 
-const aiDisplayName = computed(() => (props.aiConfigured ? props.model || 'DeepSeek AI' : '规则引擎 AI'))
+const aiDisplayName = computed(() => props.coachName || 'KPL 基准教练')
 
 const blueLabel = computed(() => {
   if (!isAi.value) return '蓝色方（玩家 1）'
@@ -62,10 +61,12 @@ const formatHint = computed(() => {
 })
 
 const poolSpec = computed(() =>
-  props.settings.mode === 'global' ? 'KPL 全局 BP（各队独立）' : '普通单局（每局重置）',
+  props.settings.mode === 'global' ? 'KPL 全局 BP（各队独立）' : '普通对局（无历史限制）',
 )
 
-const ruleSpec = computed(() => '每方 5 Ban (2+3) · 20 手')
+const ruleSpec = computed(() =>
+  props.settings.mode === 'global' ? '每方 5 Ban (2+3) · 20 手' : '无 Ban 位 · 10 手轮流选人',
+)
 </script>
 
 <template>
@@ -90,8 +91,8 @@ const ruleSpec = computed(() => '每方 5 Ban (2+3) · 20 手')
             <Sun :size="13" /><span>浅色</span>
           </button>
         </div>
-        <span class="ai-status" :class="{ configured: aiConfigured }" :title="model">
-          <i />{{ model || 'DeepSeek' }} {{ aiConfigured ? '已配置' : '待配置' }}
+        <span class="ai-status configured" title="纯前端算法引擎，零后端零密钥即时运行">
+          <i />{{ aiDisplayName }} · 纯算法就绪
         </span>
       </div>
     </header>
@@ -135,11 +136,11 @@ const ruleSpec = computed(() => '每方 5 Ban (2+3) · 20 手')
             >
               <div class="opponent-head">
                 <span class="opponent-icon"><Bot :size="20" /></span>
-                <em class="opponent-tag">{{ aiConfigured ? 'DeepSeek 执教' : '规则引擎代打' }}</em>
+                <em class="opponent-tag">{{ aiDisplayName }}</em>
               </div>
               <div class="opponent-copy">
                 <strong>挑战 AI</strong>
-                <span>AI 接管对面整套思路与藏招，你只操作己方。</span>
+                <span>本地纯算法教练接管对面整套思路、卡池与藏招，毫秒级响应。</span>
               </div>
             </button>
           </div>
@@ -169,11 +170,11 @@ const ruleSpec = computed(() => '每方 5 Ban (2+3) · 20 手')
             <div class="rule-field">
               <div class="rule-field-head">
                 <span class="field-label">对局模式</span>
-                <span v-if="settings.mode === 'global'" class="rule-hint">默认 KPL 2026 · 每方 5 Ban</span>
+                <span class="rule-hint">{{ settings.mode === 'global' ? '默认 KPL 2026 · 每方 5 Ban' : '无 Ban 位 · 直接轮流选人' }}</span>
               </div>
               <div class="seg-group cols-2">
                 <button type="button" :class="{ active: settings.mode === 'single' }" @click="setMode('single')">
-                  普通单局
+                  普通对局
                 </button>
                 <button type="button" :class="{ active: settings.mode === 'global' }" @click="setMode('global')">
                   KPL 全局 BP
@@ -238,9 +239,7 @@ const ruleSpec = computed(() => '每方 5 Ban (2+3) · 20 手')
             </div>
             <div>
               <dt>赛后复盘</dt>
-              <dd :class="{ ok: aiConfigured }">
-                {{ aiConfigured ? '五轴模型 + DeepSeek 解读' : '五轴与体系分析（未配密钥）' }}
-              </dd>
+              <dd class="ok">七维硬指标 · 本地秒出复盘</dd>
             </div>
             <div v-if="settings.format === 7">
               <dt>BO7 特殊规则</dt>

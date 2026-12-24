@@ -6,7 +6,7 @@
  * 并给出逐路对位表与主要贡献者，让每一条结论都能追溯到具体英雄和具体数值。
  */
 
-import { solveLineup, LANE_LABEL } from '../shared/lanes.mjs'
+import { solveLineup, LANE_LABEL } from '../lanes.mjs'
 
 export { LANE_LABEL }
 export const AXIS_LABEL = {
@@ -138,10 +138,14 @@ export function createMatchupModel({ synergy, heroes, macro = null }) {
     return { slots, flex }
   }
 
-  /** 单路对线强度：线权 + 消耗 + 续航；打野位看清野转线；游走位看保护与开团 */
+  /** 单路对线强度：线权 + 消耗 + 续航；打野位兼顾野核与蓝领坦野；游走位看保护与开团 */
   function laneScore(item, lane) {
     if (!item?.t || !item.m) return 0
-    if (Number(lane) === 2) return item.m.waveclear * 3 + item.t.mobility * 2 + item.t.burst
+    if (Number(lane) === 2) {
+      const carryJungle = item.m.waveclear * 3 + item.t.mobility * 2 + item.t.burst
+      const tankJungle = item.m.waveclear * 3 + item.t.front * 2 + item.t.engage * 1.5 + item.t.control
+      return Math.round(Math.max(carryJungle, tankJungle))
+    }
     if (Number(lane) === 5) return item.t.peel * 3 + item.t.engage * 2 + item.m.waveclear
     return item.m.lanePressure * 4 + item.t.poke * 2 + item.t.sustain + (item.t.mobility >= 2 ? 1 : 0)
   }

@@ -8,8 +8,8 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createSynergyEngine } from '../server/synergy.mjs'
-import { createDraftAdvisor } from '../server/ai-draft.mjs'
+import { createSynergyEngine } from '../shared/core/synergy.mjs'
+import { createDraftAdvisor } from '../shared/core/ai-draft.mjs'
 import { styleForGame } from '../shared/styles.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')

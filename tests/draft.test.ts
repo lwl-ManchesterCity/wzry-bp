@@ -120,11 +120,15 @@ describe('全局 BP 限制', () => {
     expect([...getGlobalUsedIds([first], 'blue')]).toEqual([1])
   })
 
-  it('普通单局模式不继承历史英雄', () => {
+  it('普通对局模式无 Ban 位且不继承历史英雄', () => {
+    const singleSettings = { ...globalSettings, mode: 'single' as const }
+    expect(getSteps('kpl2026', 'single')).toHaveLength(10)
+    expect(getSteps('kpl2026', 'single').every((s) => s.type === 'pick')).toBe(true)
+
     const first = createGame(1, 3)
-    startWithBluePick(first, 1, { ...globalSettings, mode: 'single' })
+    addAction(first, { side: 'blue', type: 'pick', heroId: 1 }, [], singleSettings, heroes)
     const second = createGame(2, 3)
-    const reason = getUnavailableReason({ hero: heroes[0], side: 'blue', type: 'pick', game: second, previousGames: [first], settings: { ...globalSettings, mode: 'single' }, heroes })
+    const reason = getUnavailableReason({ hero: heroes[0], side: 'blue', type: 'pick', game: second, previousGames: [first], settings: singleSettings, heroes })
     expect(reason).toBeNull()
   })
 

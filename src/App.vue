@@ -27,10 +27,15 @@ import { useDraft } from './composables/useDraft'
 import { useTheme } from './composables/useTheme'
 import heroesData from './data/heroes.json'
 import { heroLaneLabel } from './data/meta'
+import { getCoach } from './engine/local-ai'
 import { getSteps } from './engine/draft'
 import type { Game, Hero, SeriesSettings, SeriesSnapshot, Side } from './types'
 
-const heroes = heroesData as Hero[]
+const baseUrl = import.meta.env.BASE_URL
+const heroes = (heroesData as Hero[]).map((hero) => ({
+  ...hero,
+  avatar: hero.avatar.startsWith('/') ? `${baseUrl}${hero.avatar.slice(1)}` : hero.avatar,
+}))
 const heroMap = new Map(heroes.map((hero) => [hero.id, hero]))
 const draft = useDraft(heroes)
 const {
@@ -73,8 +78,7 @@ const { theme, toggleTheme } = useTheme()
 const screen = ref<'lobby' | 'draft'>('lobby')
 const reviewOpen = ref(false)
 const historyOpen = ref(false)
-const aiConfigured = ref(false)
-const aiModel = ref('deepseek-chat')
+const activeCoach = getCoach('builtin')
 const heroPoolRef = ref<{ focusSearch: () => void } | null>(null)
 
 interface ConfirmRequest {
@@ -98,7 +102,8 @@ function runConfirm() {
 
 const isAiGame = computed(() => settings.opponent === 'ai')
 const aiName = computed(() => (settings.humanSide === 'blue' ? redName.value : blueName.value))
-const modeLabel = computed(() => (settings.mode === 'global' ? 'KPL 全局 BP' : '普通单局'))
+const modeLabel = computed(() => (settings.mode === 'global' ? 'KPL 全局 BP' : '普通对局'))
+const hasBans = computed(() => !currentGame.value.isPeak && settings.mode === 'global')
 const poolLocked = computed(() => isAiGame.value && (aiThinking.value || aiTurn.value))
 const aiThinkingLabel = computed(() => (aiStyle.value ? `${aiName.value} 正在按「${aiStyle.value.label}」思考` : `${aiName.value} 正在思考`))
 
@@ -114,7 +119,7 @@ const banCount = computed(() => settings.ruleset === 'kpl2026' ? 5 : 4)
 const blueBanSlots = computed(() => Array.from({ length: banCount.value }, (_, index) => blueBans.value[index] ?? null))
 const redBanSlots = computed(() => Array.from({ length: banCount.value }, (_, index) => redBans.value[index] ?? null))
 const banSplit = 2
-const totalSteps = computed(() => getSteps(settings.ruleset).length)
+const totalSteps = computed(() => getSteps(settings.ruleset, settings.mode).length)
 const isSeriesEnd = computed(() => complete.value && currentGame.value.number >= settings.format)
 
 const unavailableReasons = computed<Record<number, string>>(() => {
@@ -152,7 +157,8 @@ const phaseLabel = computed(() => {
 
 const stages = computed(() => {
   if (currentGame.value.isPeak) return [{ label: '巅峰对决 · 自由征召', start: 0, end: totalSteps.value }]
-  const steps = getSteps(settings.ruleset)
+  if (settings.mode === 'single') return [{ label: '普通对局 · 自由选人', start: 0, end: totalSteps.value }]
+  const steps = getSteps(settings.ruleset, settings.mode)
   const groups: { type: 'ban' | 'pick'; start: number; end: number }[] = []
   steps.forEach((step, index) => {
     const last = groups[groups.length - 1]
@@ -235,7 +241,7 @@ function handleSetupChange(patch: Partial<SeriesSettings>) {
 
 function startDraft() {
   if (settings.opponent === 'ai') {
-    const label = aiConfigured.value ? aiModel.value || 'DeepSeek' : 'AI 对手'
+    const label = activeCoach.name
     if (settings.humanSide === 'blue') {
       blueName.value = '我方'
       redName.value = label
@@ -361,18 +367,10 @@ watch(peakSide, () => {
   selectedHeroId.value = null
 })
 
-onMounted(async () => {
+onMounted(() => {
   document.addEventListener('keydown', handleGlobalKeydown)
   // 本机有存档就直接回到对局，刷新页面不丢系列赛
   if (hasAnyProgress()) screen.value = 'draft'
-  try {
-    const response = await fetch('/api/health')
-    const result = await response.json()
-    aiConfigured.value = Boolean(result.configured)
-    aiModel.value = result.model || 'deepseek-chat'
-  } catch {
-    aiConfigured.value = false
-  }
 })
 
 onUnmounted(() => {
@@ -384,8 +382,7 @@ onUnmounted(() => {
   <SetupScreen
     v-if="screen === 'lobby'"
     :settings="settings"
-    :ai-configured="aiConfigured"
-    :model="aiModel"
+    :coach-name="activeCoach.name"
     @change="handleSetupChange"
     @start="startDraft"
   />
@@ -446,7 +443,7 @@ onUnmounted(() => {
 
       <div class="topbar-actions">
         <span v-if="storageError" class="storage-warn" title="浏览器存储不可用，刷新会丢失当前系列赛；请用右侧导出 JSON 留存"><i />记录未保存</span>
-        <span class="ai-status" :class="{ configured: aiConfigured }" :title="aiModel"><i />DeepSeek {{ aiConfigured ? '已配置' : '待配置' }}</span>
+        <span class="ai-status configured" :title="activeCoach.tagline"><i />{{ activeCoach.name }}</span>
         <button
           class="icon-button theme-toggle"
           :title="theme === 'dark' ? '切换浅色主题' : '切换深色主题'"
@@ -464,7 +461,7 @@ onUnmounted(() => {
 
     <!-- KPL 赛事直播台记分牌：两侧 Ban 条 + 中央当前手数与进度 -->
     <section class="broadcast-bar">
-      <div v-if="!currentGame.isPeak" class="broadcast-bans blue" data-ban-side="blue">
+      <div v-if="hasBans" class="broadcast-bans blue" data-ban-side="blue">
         <span class="broadcast-ban-label">蓝 BAN</span>
         <div class="ban-grid">
           <template v-for="(hero, index) in blueBanSlots" :key="`bb-${index}`">
@@ -483,7 +480,9 @@ onUnmounted(() => {
           </template>
         </div>
       </div>
-      <div v-else class="broadcast-peak-tag blue">巅峰对决 · 无 Ban</div>
+      <div v-else class="broadcast-peak-tag blue">
+        {{ currentGame.isPeak ? '巅峰对决 · 无 Ban' : '普通对局 · 无 Ban 位' }}
+      </div>
 
       <div class="broadcast-center">
         <div class="broadcast-status">
@@ -516,7 +515,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <div v-if="!currentGame.isPeak" class="broadcast-bans red" data-ban-side="red">
+      <div v-if="hasBans" class="broadcast-bans red" data-ban-side="red">
         <div class="ban-grid">
           <template v-for="(hero, index) in redBanSlots" :key="`rb-${index}`">
             <span v-if="index === banSplit" class="ban-divider" />
@@ -535,7 +534,9 @@ onUnmounted(() => {
         </div>
         <span class="broadcast-ban-label">红 BAN</span>
       </div>
-      <div v-else class="broadcast-peak-tag red">秘密选人 · 同时揭晓</div>
+      <div v-else class="broadcast-peak-tag red">
+        {{ currentGame.isPeak ? '秘密选人 · 同时揭晓' : '10 手轮流选人' }}
+      </div>
     </section>
 
     <main class="draft-layout" @click="historyOpen = false">
@@ -644,12 +645,12 @@ onUnmounted(() => {
           <template v-else>
             <div class="complete-summary">
               <span class="complete-icon"><Swords :size="20" /></span>
-              <div><strong>双方阵容已确定</strong><span>可进入下一局，或生成 DeepSeek 结构化复盘</span></div>
+              <div><strong>双方阵容已确定</strong><span>可进入下一局，或即刻查看七维算法阵容复盘</span></div>
             </div>
             <div class="complete-actions">
               <button v-if="currentGame.isPeak && !peakRevealed" class="reveal-button" @click="peakRevealed = true"><Eye :size="17" />揭晓阵容</button>
               <button v-if="!isSeriesEnd" class="next-game" @click="handleNextGame">进入第 {{ currentGame.number + 1 }} 局<ArrowRight :size="17" /></button>
-              <button class="review-button" @click="openReview"><BrainCircuit :size="18" />AI 阵容复盘</button>
+              <button class="review-button" @click="openReview"><BrainCircuit :size="18" />阵容复盘</button>
             </div>
           </template>
         </footer>
@@ -680,7 +681,6 @@ onUnmounted(() => {
     <ReviewModal
       v-if="reviewOpen"
       :snapshot="snapshot"
-      :ai-configured="aiConfigured"
       :ai-history="aiHistory"
       @close="reviewOpen = false"
     />

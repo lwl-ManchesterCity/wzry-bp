@@ -1,14 +1,14 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { createSynergyEngine } from '../server/synergy.mjs'
+import { createSynergyEngine } from '../shared/core/synergy.mjs'
 import {
   MODEL_CHOICE_GAP,
   MODEL_TEMPERATURE,
   buildDecisionContext,
   createDraftAdvisor,
   modelMenu,
-} from '../server/ai-draft.mjs'
+} from '../shared/core/ai-draft.mjs'
 import { styleForGame } from '../shared/styles.mjs'
 import type { Hero } from '../src/types'
 

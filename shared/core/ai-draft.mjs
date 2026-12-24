@@ -9,8 +9,8 @@
  * 小英雄池或无法构造完整阵容时自动回退到个体评分，保证对局不会卡死。
  */
 
-import { DRAFT_STYLES, seededUnit } from '../shared/styles.mjs'
-import { solveLineup, LANE_LABEL } from '../shared/lanes.mjs'
+import { DRAFT_STYLES, seededUnit } from '../styles.mjs'
+import { solveLineup, LANE_LABEL } from '../lanes.mjs'
 import { createTeamPlanner } from './team-planner.mjs'
 
 const LANE_BY_ID = { 1: '对抗路', 2: '打野', 3: '中路', 4: '发育路', 5: '游走' }

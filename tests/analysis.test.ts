@@ -1,9 +1,9 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { createSynergyEngine } from '../server/synergy.mjs'
-import { createMatchupModel } from '../server/matchup.mjs'
-import { createDraftAdvisor } from '../server/ai-draft.mjs'
+import { createSynergyEngine } from '../shared/core/synergy.mjs'
+import { createMatchupModel } from '../shared/core/matchup.mjs'
+import { createDraftAdvisor } from '../shared/core/ai-draft.mjs'
 import type { Hero } from '../src/types'
 
 const root = path.resolve(__dirname, '..')

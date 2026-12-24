@@ -22,16 +22,20 @@ import {
   X,
 } from 'lucide-vue-next'
 import heroesData from '../data/heroes.json'
+import { runLocalReview } from '../engine/local-ai'
 import type { AiDraftCandidate, AiTurnRecord, DraftReview, Hero, SeriesSnapshot, StatsBasis, StructureFinding, SynergyBasis } from '../types'
 import RadarChart from './RadarChart.vue'
 
 const props = defineProps<{
   snapshot: SeriesSnapshot
-  aiConfigured: boolean
   aiHistory: AiTurnRecord[]
 }>()
 
-const heroMap = new Map((heroesData as Hero[]).map((hero) => [hero.id, hero]))
+const baseUrl = import.meta.env.BASE_URL
+const heroMap = new Map((heroesData as Hero[]).map((hero) => [
+  hero.id,
+  { ...hero, avatar: hero.avatar.startsWith('/') ? `${baseUrl}${hero.avatar.slice(1)}` : hero.avatar },
+]))
 
 const emit = defineEmits<{ close: [] }>()
 const review = ref<DraftReview | null>(null)
@@ -217,27 +221,18 @@ async function copySummary() {
   }
 }
 
-async function requestReview() {
+function requestReview() {
   loading.value = true
   error.value = ''
-  review.value = null
-  statsBasis.value = null
-  synergyBasis.value = null
   activeTab.value = 'verdict'
   try {
-    const response = await fetch('/api/review', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(props.snapshot),
-    })
-    const result = await response.json().catch(() => null)
-    if (!response.ok) throw new Error(result?.error || `请求失败（${response.status}）`)
-    review.value = result.review as DraftReview
-    statsBasis.value = (result.statsBasis as StatsBasis) ?? null
-    synergyBasis.value = (result.synergyBasis as SynergyBasis) ?? null
+    const result = runLocalReview(props.snapshot)
+    review.value = result.review
+    statsBasis.value = result.statsBasis
+    synergyBasis.value = result.synergyBasis
     responseModel.value = result.model
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '网络异常，请检查本地服务'
+    error.value = cause instanceof Error ? cause.message : '复盘计算异常'
   } finally {
     loading.value = false
   }
@@ -250,8 +245,8 @@ function onKeydown(event: KeyboardEvent) {
 onMounted(() => {
   document.addEventListener('keydown', onKeydown)
   document.body.style.overflow = 'hidden'
-  // 已配置密钥时打开弹窗直接开始分析，省去多余引导页点击
-  if (props.aiConfigured) void requestReview()
+  // 纯前端算法复盘，打开弹窗即刻出结果
+  requestReview()
 })
 
 onUnmounted(() => {
@@ -268,8 +263,8 @@ onUnmounted(() => {
         <div class="review-title">
           <span class="review-logo"><BrainCircuit :size="23" /></span>
           <div>
-            <span>DEEPSEEK MATCH REVIEW</span>
-            <h2>AI 阵容复盘</h2>
+            <span>KPL ALGORITHM REVIEW</span>
+            <h2>阵容复盘分析</h2>
           </div>
         </div>
         <div class="review-header-meta">
@@ -283,7 +278,7 @@ onUnmounted(() => {
           <div class="intro-orb"><Sparkles :size="34" /></div>
           <span class="eyebrow">CURRENT DRAFT ANALYSIS</span>
           <h3>从阵容组合到对局策略</h3>
-          <p>DeepSeek 将基于本局完整 Ban/Pick 顺序、双方阵容及全局 BP 历史生成结构化复盘。</p>
+          <p>将基于本局完整 Ban/Pick 顺序、双方阵容及全局 BP 历史生成七维算法复盘。</p>
           <div class="analysis-scope">
             <span>阵容强弱期</span>
             <span>分路与联动</span>
@@ -296,9 +291,8 @@ onUnmounted(() => {
           <div v-if="error" class="review-error"><AlertCircle :size="18" /><span>{{ error }}</span></div>
           <button class="generate-review" @click="requestReview">
             <Sparkles :size="18" />
-            {{ error ? '重新生成复盘' : '生成 AI 复盘' }}
+            {{ error ? '重新计算复盘' : '生成阵容复盘' }}
           </button>
-          <span v-if="!aiConfigured" class="config-hint">当前服务端尚未配置密钥，点击后可查看配置提示</span>
         </div>
 
         <div v-else-if="loading" class="review-loading">
@@ -711,7 +705,7 @@ onUnmounted(() => {
           </section>
 
           <div class="review-footer">
-            <span>AI 结论仅供阵容讨论，实际对局还受选手状态、版本与执行影响。</span>
+            <span>以上复盘由本地七维算法引擎即时计算，仅供阵容讨论参考。</span>
           </div>
         </template>
 

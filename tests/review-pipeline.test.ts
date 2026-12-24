@@ -1,10 +1,10 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { createSynergyEngine } from '../server/synergy.mjs'
-import { createMatchupModel } from '../server/matchup.mjs'
-import { createMetaModel } from '../server/meta-strength.mjs'
-import { compareComposition, judgeComposition, metaUsagePolicy } from '../server/composition.mjs'
+import { createSynergyEngine } from '../shared/core/synergy.mjs'
+import { createMatchupModel } from '../shared/core/matchup.mjs'
+import { createMetaModel } from '../shared/core/meta-strength.mjs'
+import { compareComposition, judgeComposition, metaUsagePolicy } from '../shared/core/composition.mjs'
 import {
   buildMatchupBlock,
   buildSynergyBasis,
@@ -14,7 +14,7 @@ import {
   normalizeReview,
   parseModelJson,
   runReviewPipeline,
-} from '../server/review-pipeline.mjs'
+} from '../shared/core/review-pipeline.mjs'
 import type { Hero } from '../src/types'
 
 const root = path.resolve(__dirname, '..')

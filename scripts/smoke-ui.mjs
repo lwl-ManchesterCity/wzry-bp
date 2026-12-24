@@ -48,22 +48,14 @@ try {
 
   await page.locator('.review-button').click()
   await page.locator('.review-modal').waitFor()
-  const health = await page.request.get('http://127.0.0.1:3001/api/health').then((response) => response.json())
-  if (!health.configured) {
-    await page.locator('.generate-review').click()
-    await page.locator('.review-error').waitFor()
-    const message = await page.locator('.review-error').textContent()
-    if (!message?.includes('DEEPSEEK_API_KEY')) throw new Error('未配置密钥时缺少明确提示')
-  } else {
-    // 主流程：已配置密钥时打开弹窗自动分析，切到「依据」Tab 核对组合协同区块
-    await page.locator('.verdict-card').waitFor({ timeout: 120000 })
-    await page.locator('[data-review-tab="evidence"]').click()
-    await page.locator('.synergy-basis').waitFor({ timeout: 15000 })
-    const structureRows = await page.locator('.struct-metrics').count()
-    if (structureRows !== 2) throw new Error(`组合协同区块结构指标应有 2 组，实际 ${structureRows}`)
-    const findingRows = await page.locator('.struct-findings li').count()
-    if (findingRows === 0) throw new Error('组合协同区块缺少结构结论')
-  }
+  // v3.0 纯前端算法复盘：打开弹窗即出结论，切到「依据」Tab 核对组合协同区块
+  await page.locator('.verdict-card').waitFor({ timeout: 15000 })
+  await page.locator('[data-review-tab="evidence"]').click()
+  await page.locator('.synergy-basis').waitFor({ timeout: 15000 })
+  const structureRows = await page.locator('.struct-metrics').count()
+  if (structureRows !== 2) throw new Error(`组合协同区块结构指标应有 2 组，实际 ${structureRows}`)
+  const findingRows = await page.locator('.struct-findings li').count()
+  if (findingRows === 0) throw new Error('组合协同区块缺少结构结论')
 
   await page.locator('.review-header-meta button').click()
   await page.locator('.next-game').click()

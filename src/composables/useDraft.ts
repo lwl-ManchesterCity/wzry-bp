@@ -103,14 +103,14 @@ export function useDraft(heroes: Hero[]) {
     else if (redCount >= 5 && blueCount < 5) peakSide.value = 'blue'
   }
 
-  const currentStep = computed(() => getCurrentStep(currentGame.value, settings.ruleset))
+  const currentStep = computed(() => getCurrentStep(currentGame.value, settings.ruleset, settings.mode))
   const activeSide = computed<Side>(() => (
     currentGame.value.isPeak ? peakSide.value : currentStep.value?.side ?? 'blue'
   ))
   const activeType = computed<ActionType>(() => (
     currentGame.value.isPeak ? 'pick' : currentStep.value?.type ?? 'pick'
   ))
-  const complete = computed(() => isDraftComplete(currentGame.value, settings.ruleset))
+  const complete = computed(() => isDraftComplete(currentGame.value, settings.ruleset, settings.mode))
   /** 人机对战时模型执掌的一方 */
   const aiSide = computed<Side>(() => (settings.humanSide === 'blue' ? 'red' : 'blue'))
   /** 当前这一步是否轮到模型出手 */

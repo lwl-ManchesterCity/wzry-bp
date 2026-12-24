@@ -1,6 +1,7 @@
 import type {
   ActionType,
   DraftAction,
+  DraftMode,
   DraftStep,
   Game,
   Hero,
@@ -60,7 +61,11 @@ const finalPicks: DraftStep[] = [
   { side: 'red', type: 'pick' },
 ]
 
-export function getSteps(ruleset: RuleSet): DraftStep[] {
+export function getSteps(ruleset: RuleSet, mode: DraftMode = 'global'): DraftStep[] {
+  // 普通对局无 Ban 位，直接按蓝红顺位轮流选满 10 人
+  if (mode === 'single') {
+    return [...firstPicks, ...finalPicks]
+  }
   return [
     ...(ruleset === 'kpl2026' ? kplFirstBans : classicFirstBans),
     ...firstPicks,
@@ -89,17 +94,17 @@ export function getSideHeroIds(game: Game, side: Side, type: ActionType): number
   return getSideActions(game, side, type).map((action) => action.heroId)
 }
 
-export function getCurrentStep(game: Game, ruleset: RuleSet): DraftStep | null {
-  if (game.isPeak || isDraftComplete(game, ruleset)) return null
-  return getSteps(ruleset)[game.actions.length] ?? null
+export function getCurrentStep(game: Game, ruleset: RuleSet, mode: DraftMode = 'global'): DraftStep | null {
+  if (game.isPeak || isDraftComplete(game, ruleset, mode)) return null
+  return getSteps(ruleset, mode)[game.actions.length] ?? null
 }
 
-export function isDraftComplete(game: Game, ruleset: RuleSet): boolean {
+export function isDraftComplete(game: Game, ruleset: RuleSet, mode: DraftMode = 'global'): boolean {
   if (game.isPeak) {
     return getSideHeroIds(game, 'blue', 'pick').length === 5
       && getSideHeroIds(game, 'red', 'pick').length === 5
   }
-  return game.actions.length >= getSteps(ruleset).length
+  return game.actions.length >= getSteps(ruleset, mode).length
 }
 
 export function getGlobalUsedIds(previousGames: Game[], side: Side): Set<number> {
@@ -188,10 +193,10 @@ export function addAction(
 ): void {
   const hero = heroes.find((item) => item.id === action.heroId)
   if (!hero) throw new Error('英雄不存在')
-  if (isDraftComplete(game, settings.ruleset)) throw new Error('本局 BP 已完成')
+  if (isDraftComplete(game, settings.ruleset, settings.mode)) throw new Error('本局 BP 已完成')
 
   if (!game.isPeak) {
-    const expected = getCurrentStep(game, settings.ruleset)
+    const expected = getCurrentStep(game, settings.ruleset, settings.mode)
     if (!expected || expected.side !== action.side || expected.type !== action.type) {
       throw new Error('当前回合与操作不匹配')
     }
@@ -203,7 +208,7 @@ export function addAction(
   if (reason) throw new Error(reason)
 
   game.actions.push(action)
-  if (isDraftComplete(game, settings.ruleset)) game.completedAt = new Date().toISOString()
+  if (isDraftComplete(game, settings.ruleset, settings.mode)) game.completedAt = new Date().toISOString()
 }
 
 export function undoLastAction(game: Game): void {

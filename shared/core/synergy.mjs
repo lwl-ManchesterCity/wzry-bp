@@ -5,7 +5,7 @@
  * 全部结论由程序算出，不依赖模型自觉：模型只负责解释，不负责发现。
  */
 
-import { seededUnit } from '../shared/styles.mjs'
+import { seededUnit } from '../styles.mjs'
 
 // traits 数组的维度顺序，与 hero-synergy.json 的 _schema 一致
 export const DIMENSIONS = ['front', 'engage', 'peel', 'poke', 'burst', 'sustain', 'mobility', 'control']
@@ -135,7 +135,7 @@ export function createSynergyEngine({ synergy, heroes, macro = null }) {
               strong ? 'strong' : 'conditional',
               P,
               C,
-              `${P.name}提供正面封挡与护盾，${C.name}是缺位移的持续输出核心，只有贴住保护才能稳定进入输出位`,
+              `${P.name}提供保护与脱险手段，${C.name}是缺位移的持续输出核心，只有贴住保护才能稳定进入输出位`,
               { carry: C.name, protector: P.name, recipient: C.name },
             )
             protectedHit = true
@@ -554,18 +554,20 @@ export function createSynergyEngine({ synergy, heroes, macro = null }) {
     return notes
   }
 
-  // 八维雷达底层量：与 summarizeStructure 同口径——开团/保人/爆发是阈值计数（>=3），
-  // 机动是均值，其余是可叠加的求和。求和会把"半开团/弱保人"误算成能力，故不用。
+  // 八维雷达底层量：开团/保人/爆发改为加权求和（3分=3、2分=1.5、1分=0.4），
+  // 既避免 5 个 1 分凑数，也不把鲁班大师(2分保人)/沈梦溪(2分爆发)一刀切归零。
   function radarRaw(picks) {
     const list = picks.map((id) => traitsOf(synergy, id)).filter(Boolean)
     const sum = (key) => list.reduce((total, t) => total + t[key], 0)
-    const count = (key) => list.filter((t) => t[key] >= 3).length
+    const weighted = (key) => Number(
+      list.reduce((total, t) => total + (t[key] >= 3 ? 3 : t[key] === 2 ? 1.5 : t[key] === 1 ? 0.4 : 0), 0).toFixed(1),
+    )
     return [
       sum('front'),
-      count('engage'),
-      count('peel'),
+      weighted('engage'),
+      weighted('peel'),
       sum('poke'),
-      count('burst'),
+      weighted('burst'),
       sum('sustain'),
       list.length ? Number((sum('mobility') / list.length).toFixed(2)) : 0,
       sum('control'),
