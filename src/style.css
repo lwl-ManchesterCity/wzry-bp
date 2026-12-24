@@ -2733,6 +2733,52 @@ h1, h2, h3, h4 { margin: 0; }
   color: var(--text-2);
 }
 
+/* ---------- 竞技场三卡与教练选择器 ---------- */
+.opponent-grid.cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.coach-config-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.coach-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.coach-pill {
+  padding: 5px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+  transition: all .15s;
+}
+
+.coach-pill:hover {
+  border-color: var(--gold);
+  color: var(--text);
+}
+
+.coach-pill.active {
+  border-color: var(--gold);
+  background: rgba(var(--gold-rgb), 0.14);
+  color: var(--gold-2);
+}
+
+.side-picker .field-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 @media (max-width: 720px) {
   .chemistry-grid { grid-template-columns: 1fr; }
+  .opponent-grid.cols-3 { grid-template-columns: 1fr; }
 }

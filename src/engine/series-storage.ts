@@ -51,7 +51,7 @@ function isSettings(value: unknown): value is SeriesSettings {
   return (value.mode === 'single' || value.mode === 'global')
     && FORMATS.includes(Number(value.format) as MatchFormat)
     && (value.ruleset === 'kpl2026' || value.ruleset === 'classic')
-    && (value.opponent === 'human' || value.opponent === 'ai')
+    && (value.opponent === 'human' || value.opponent === 'ai' || value.opponent === 'ai-vs-ai')
     && isSide(value.humanSide)
 }
 
@@ -123,6 +123,8 @@ export function parseSeriesSave(raw: string | null): SeriesSave | null {
       ruleset: data.settings.ruleset,
       opponent: data.settings.opponent,
       humanSide: data.settings.humanSide,
+      ...(typeof data.settings.blueCoachId === 'string' ? { blueCoachId: data.settings.blueCoachId } : {}),
+      ...(typeof data.settings.redCoachId === 'string' ? { redCoachId: data.settings.redCoachId } : {}),
     },
     blueName: typeof data.blueName === 'string' && data.blueName ? data.blueName : '蓝色方',
     redName: typeof data.redName === 'string' && data.redName ? data.redName : '红色方',

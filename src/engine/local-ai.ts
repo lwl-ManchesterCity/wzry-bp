@@ -71,11 +71,14 @@ const coachRegistry = createCoachRegistry({
   heroes,
   heroMap,
   kplStats: kplStatsData,
+  metaTiers: metaTiersData,
+  counters: countersData,
   synergyEngine,
   synergy: synergyData,
   macro: macroData,
   draftAdvisor,
   counterEngine,
+  metaModel,
 })
 
 const localReviewEngine = createLocalReviewEngine({

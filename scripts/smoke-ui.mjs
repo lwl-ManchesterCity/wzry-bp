@@ -14,7 +14,7 @@ try {
   // 先过开场页：对局方式、模式、赛制都在这里定
   await page.locator('.setup-screen').waitFor()
   const opponentCards = await page.locator('.opponent-card').count()
-  if (opponentCards !== 2) throw new Error(`开场页应有两种对战方式，实际 ${opponentCards}`)
+  if (opponentCards !== 3) throw new Error(`开场页应有三种对战方式，实际 ${opponentCards}`)
   await page.locator('.start-draft').click()
   await page.locator('.hero-card').first().waitFor()
   const heroCount = await page.locator('.hero-card').count()

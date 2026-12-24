@@ -1,13 +1,14 @@
 {
   "name": "wzry-bp",
   "private": true,
-  "version": "4.2.0",
+  "version": "5.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc -b && vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "arena": "node scripts/arena-match.mjs",
     "test:ui": "node scripts/smoke-ui.mjs",
     "test:ai": "node scripts/smoke-ai.mjs",
     "test:lineup": "node scripts/check-lineup.mjs",

@@ -19,11 +19,31 @@
  * - 若返回非法 heroId，调度器会安全回退到可用候选。
  */
 
+function normalizeStringList(val) {
+  if (Array.isArray(val)) return val.map(String).filter(Boolean)
+  if (typeof val === 'string' && val.trim()) return [val.trim()]
+  return null
+}
+
 /** 校验并规范化教练返回值 */
 export function normalizeCoachDecision(raw, availableSet, heroMap) {
   const heroId = Number(raw?.heroId)
   if (!Number.isFinite(heroId) || !availableSet.has(heroId)) return null
   const hero = heroMap.get(heroId)
+  const shortlist = Array.isArray(raw?.shortlist)
+    ? raw.shortlist
+      .filter((c) => c && Number.isFinite(Number(c.heroId)))
+      .map((c) => ({
+        heroId: Number(c.heroId),
+        name: String(c.name || heroMap.get(Number(c.heroId))?.name || c.heroId),
+        lane: String(c.lane || ''),
+        score: Number.isFinite(Number(c.score)) ? Number(c.score) : 0,
+        reasons: Array.isArray(c.reasons) ? c.reasons.map(String) : [],
+        lineup: normalizeStringList(c.lineup),
+        banImpact: c.banImpact == null ? null : Number(c.banImpact),
+        banTarget: normalizeStringList(c.banTarget),
+      }))
+    : []
   return {
     heroId,
     heroName: raw?.heroName || hero?.name || String(heroId),
@@ -31,6 +51,6 @@ export function normalizeCoachDecision(raw, availableSet, heroMap) {
     engine: raw?.engine || 'algorithm',
     style: raw?.style ?? null,
     seriesPlan: raw?.seriesPlan ?? null,
-    shortlist: Array.isArray(raw?.shortlist) ? raw.shortlist : [],
+    shortlist,
   }
 }

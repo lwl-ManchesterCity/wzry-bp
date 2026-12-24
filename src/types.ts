@@ -3,7 +3,7 @@ export type DraftMode = 'single' | 'global'
 export type MatchFormat = 1 | 3 | 5 | 7
 export type RuleSet = 'kpl2026' | 'classic'
 export type ActionType = 'ban' | 'pick'
-export type Opponent = 'human' | 'ai'
+export type Opponent = 'human' | 'ai' | 'ai-vs-ai'
 
 export interface Hero {
   id: number
@@ -35,10 +35,14 @@ export interface SeriesSettings {
   mode: DraftMode
   format: MatchFormat
   ruleset: RuleSet
-  /** human: 双方都由人操作；ai: 由模型接管 humanSide 的对面一方 */
+  /** human: 双方都由人操作；ai: 由模型接管 humanSide 的对面一方；ai-vs-ai: 双教练自动博弈观战 */
   opponent: Opponent
   /** 人机对战时玩家执掌的一方 */
   humanSide: Side
+  /** 蓝方教练 ID（默认 builtin） */
+  blueCoachId?: string
+  /** 红方教练 ID（默认 builtin） */
+  redCoachId?: string
 }
 
 export interface SeriesSnapshot {

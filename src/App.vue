@@ -27,7 +27,7 @@ import { useDraft } from './composables/useDraft'
 import { useTheme } from './composables/useTheme'
 import heroesData from './data/heroes.json'
 import { heroLaneLabel } from './data/meta'
-import { getCoach } from './engine/local-ai'
+import { getCoach, listCoaches } from './engine/local-ai'
 import { getSteps } from './engine/draft'
 import type { Game, Hero, SeriesSettings, SeriesSnapshot, Side } from './types'
 
@@ -78,7 +78,13 @@ const { theme, toggleTheme } = useTheme()
 const screen = ref<'lobby' | 'draft'>('lobby')
 const reviewOpen = ref(false)
 const historyOpen = ref(false)
-const activeCoach = getCoach('builtin')
+const availableCoaches = listCoaches()
+const activeCoach = computed(() => {
+  const id = settings.opponent === 'ai'
+    ? (settings.humanSide === 'blue' ? settings.redCoachId : settings.blueCoachId)
+    : settings.blueCoachId
+  return getCoach(id || 'builtin')
+})
 const heroPoolRef = ref<{ focusSearch: () => void } | null>(null)
 
 interface ConfirmRequest {
@@ -100,8 +106,12 @@ function runConfirm() {
   fn?.()
 }
 
-const isAiGame = computed(() => settings.opponent === 'ai')
-const aiName = computed(() => (settings.humanSide === 'blue' ? redName.value : blueName.value))
+const isAiGame = computed(() => settings.opponent === 'ai' || settings.opponent === 'ai-vs-ai')
+const aiName = computed(() => (
+  settings.opponent === 'ai-vs-ai'
+    ? (activeSide.value === 'blue' ? blueName.value : redName.value)
+    : (settings.humanSide === 'blue' ? redName.value : blueName.value)
+))
 const modeLabel = computed(() => (settings.mode === 'global' ? 'KPL 全局 BP' : '普通对局'))
 const hasBans = computed(() => !currentGame.value.isPeak && settings.mode === 'global')
 const poolLocked = computed(() => isAiGame.value && (aiThinking.value || aiTurn.value))
@@ -241,7 +251,8 @@ function handleSetupChange(patch: Partial<SeriesSettings>) {
 
 function startDraft() {
   if (settings.opponent === 'ai') {
-    const label = activeCoach.name
+    const oppCoachId = settings.humanSide === 'blue' ? settings.redCoachId : settings.blueCoachId
+    const label = getCoach(oppCoachId || 'builtin').name
     if (settings.humanSide === 'blue') {
       blueName.value = '我方'
       redName.value = label
@@ -249,6 +260,11 @@ function startDraft() {
       blueName.value = label
       redName.value = '我方'
     }
+  } else if (settings.opponent === 'ai-vs-ai') {
+    const bName = getCoach(settings.blueCoachId || 'builtin').name
+    const rName = getCoach(settings.redCoachId || 'builtin').name
+    blueName.value = bName === rName ? `${bName} (蓝)` : bName
+    redName.value = bName === rName ? `${rName} (红)` : rName
   } else {
     blueName.value = '蓝色方'
     redName.value = '红色方'
@@ -382,6 +398,7 @@ onUnmounted(() => {
   <SetupScreen
     v-if="screen === 'lobby'"
     :settings="settings"
+    :coaches="availableCoaches"
     :coach-name="activeCoach.name"
     @change="handleSetupChange"
     @start="startDraft"

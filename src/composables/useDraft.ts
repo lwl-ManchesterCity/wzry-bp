@@ -72,6 +72,8 @@ export function useDraft(heroes: Hero[]) {
     ruleset: 'kpl2026',
     opponent: 'human',
     humanSide: 'blue',
+    blueCoachId: 'builtin',
+    redCoachId: 'builtin',
   })
   const previousGames = ref<Game[]>(saved?.previousGames ?? [])
   const seriesSeed = ref(saved?.seriesSeed || newSeriesSeed())
@@ -115,13 +117,26 @@ export function useDraft(heroes: Hero[]) {
   const aiSide = computed<Side>(() => (settings.humanSide === 'blue' ? 'red' : 'blue'))
   /** 当前这一步是否轮到模型出手 */
   const aiTurn = computed(() => {
-    if (settings.opponent !== 'ai' || complete.value) return false
+    if (complete.value) return false
+    if (settings.opponent === 'ai-vs-ai') {
+      if (currentGame.value.isPeak) {
+        return getSideHeroIds(currentGame.value, peakSide.value, 'pick').length < 5
+      }
+      return true
+    }
+    if (settings.opponent !== 'ai') return false
     if (currentGame.value.isPeak) {
       // 巅峰对决双方各自秘密选满 5 人，模型也需要把自己的阵容选完
       return peakSide.value === aiSide.value && getSideHeroIds(currentGame.value, aiSide.value, 'pick').length < 5
     }
     return activeSide.value === aiSide.value
   })
+  /** 当前行动方使用的教练 ID */
+  const activeCoachId = computed(() => (
+    activeSide.value === 'blue'
+      ? (settings.blueCoachId || 'builtin')
+      : (settings.redCoachId || 'builtin')
+  ))
 
   // 系列赛任何变化都落盘：刷新页面或关掉标签页后还能接着打。
   // 写失败（隐私模式、配额满）就退化成只存内存，不影响对局。
@@ -345,6 +360,7 @@ export function useDraft(heroes: Hero[]) {
     complete,
     aiSide,
     aiTurn,
+    activeCoachId,
     reasonFor,
     confirmHero,
     undo,

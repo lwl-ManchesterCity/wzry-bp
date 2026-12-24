@@ -49,6 +49,13 @@ export function useAiTurn(heroes: Hero[], draft: Draft) {
       if (draft.currentGame.value.actions.length !== expected) return
 
       const available = heroes.filter((hero) => !draft.reasonFor(hero)).map((hero) => hero.id)
+      const coachId = draft.activeCoachId.value
+      const sideSeed = draft.settings.opponent === 'ai-vs-ai'
+        ? `${draft.seriesSeed.value}-${side}`
+        : draft.seriesSeed.value
+      const sideSeriesIndex = draft.settings.opponent === 'ai-vs-ai' && side === 'red'
+        ? draft.seriesIndex.value + 2
+        : draft.seriesIndex.value
       const result = runLocalCoachTurn({
         settings: { ...draft.settings },
         blueName: draft.blueName.value,
@@ -58,9 +65,9 @@ export function useAiTurn(heroes: Hero[], draft: Draft) {
         available,
         side,
         type,
-        seed: draft.seriesSeed.value,
-        seriesIndex: draft.seriesIndex.value,
-      })
+        seed: sideSeed,
+        seriesIndex: sideSeriesIndex,
+      }, coachId)
 
       if (!result?.heroId) throw new Error('教练算法未返回有效英雄')
 
@@ -86,8 +93,13 @@ export function useAiTurn(heroes: Hero[], draft: Draft) {
           shortlist: Array.isArray(result.shortlist) ? result.shortlist : [],
         })
       }
-      if (draft.currentGame.value.isPeak && draft.sidePicks(draft.aiSide.value).length >= 5) {
-        draft.peakSide.value = draft.settings.humanSide
+      if (draft.currentGame.value.isPeak && draft.sidePicks(side).length >= 5) {
+        const otherSide = side === 'blue' ? 'red' : 'blue'
+        if (draft.sidePicks(otherSide).length < 5) {
+          draft.peakSide.value = otherSide
+        } else if (draft.settings.opponent === 'ai-vs-ai') {
+          draft.peakRevealed.value = true
+        }
       }
     } catch {
       if (token !== aiToken) return
@@ -99,7 +111,7 @@ export function useAiTurn(heroes: Hero[], draft: Draft) {
         const availableHeroes = heroes.filter((hero) => !draft.reasonFor(hero))
         let pool = availableHeroes
         if (type === 'pick') {
-          const aiLanes = new Set(draft.sidePicks(draft.aiSide.value).map((id) => heroMap.get(id)?.laneIds?.[0]))
+          const aiLanes = new Set(draft.sidePicks(side).map((id) => heroMap.get(id)?.laneIds?.[0]))
           const fillsGap = availableHeroes.filter((hero) => hero.laneIds?.[0] != null && !aiLanes.has(hero.laneIds[0]))
           if (fillsGap.length) pool = fillsGap
         }
