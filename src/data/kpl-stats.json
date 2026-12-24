@@ -5,37 +5,37 @@
   "scope": "KPL 职业赛事",
   "source": "KPL 官网 · 赛季排行",
   "sourceUrl": "https://kpl.qq.com/",
-  "fetchedAt": "2026-11-08",
+  "fetchedAt": "2026-12-24",
   "totalHeroes": 133,
-  "pickedHeroes": 91,
+  "pickedHeroes": 94,
   "heroes": {
     "105": {
       "name": "廉颇",
       "job": "坦克",
       "lane": "对抗路",
-      "games": 8,
-      "winRate": 62.5
+      "games": 9,
+      "winRate": 55.6
     },
     "106": {
       "name": "小乔",
       "job": "法师",
       "lane": "中路",
-      "games": 68,
-      "winRate": 45.6
+      "games": 72,
+      "winRate": 44.4
     },
     "107": {
       "name": "赵云",
       "job": "战士",
       "lane": "打野",
-      "games": 71,
-      "winRate": 53.5
+      "games": 75,
+      "winRate": 54.7
     },
     "108": {
       "name": "墨子",
       "job": "法师",
       "lane": "中路",
-      "games": 9,
-      "winRate": 55.6
+      "games": 10,
+      "winRate": 60
     },
     "109": {
       "name": "妲己",
@@ -48,8 +48,8 @@
       "name": "嬴政",
       "job": "法师",
       "lane": "中路",
-      "games": 14,
-      "winRate": 35.7
+      "games": 15,
+      "winRate": 33.3
     },
     "111": {
       "name": "孙尚香",
@@ -62,7 +62,7 @@
       "name": "鲁班七号",
       "job": "射手",
       "lane": "发育路",
-      "games": 2,
+      "games": 3,
       "winRate": 100
     },
     "113": {
@@ -118,8 +118,8 @@
       "name": "白起",
       "job": "坦克",
       "lane": "对抗路",
-      "games": 15,
-      "winRate": 40
+      "games": 16,
+      "winRate": 37.5
     },
     "121": {
       "name": "芈月",
@@ -153,8 +153,8 @@
       "name": "夏侯惇",
       "job": "坦克",
       "lane": "对抗路",
-      "games": 36,
-      "winRate": 55.6
+      "games": 41,
+      "winRate": 56.1
     },
     "127": {
       "name": "甄姬",
@@ -167,8 +167,8 @@
       "name": "曹操",
       "job": "战士",
       "lane": "对抗路",
-      "games": 75,
-      "winRate": 61.3
+      "games": 80,
+      "winRate": 60
     },
     "129": {
       "name": "典韦",
@@ -181,8 +181,8 @@
       "name": "宫本武藏",
       "job": "战士",
       "lane": "打野",
-      "games": 7,
-      "winRate": 42.9
+      "games": 8,
+      "winRate": 37.5
     },
     "131": {
       "name": "李白",
@@ -202,8 +202,8 @@
       "name": "狄仁杰",
       "job": "射手",
       "lane": "发育路",
-      "games": 8,
-      "winRate": 50
+      "games": 9,
+      "winRate": 55.6
     },
     "134": {
       "name": "达摩",
@@ -216,15 +216,15 @@
       "name": "项羽",
       "job": "坦克",
       "lane": "对抗路",
-      "games": 33,
-      "winRate": 54.6
+      "games": 36,
+      "winRate": 50
     },
     "136": {
       "name": "武则天",
       "job": "法师",
       "lane": "中路",
-      "games": 46,
-      "winRate": 43.5
+      "games": 48,
+      "winRate": 43.8
     },
     "137": {
       "name": "司马懿",
@@ -237,22 +237,22 @@
       "name": "王维",
       "job": "法师",
       "lane": "中路",
-      "games": 25,
-      "winRate": 52
+      "games": 27,
+      "winRate": 51.9
     },
     "139": {
       "name": "老夫子",
       "job": "战士",
       "lane": "对抗路",
-      "games": 3,
-      "winRate": 66.7
+      "games": 4,
+      "winRate": 75
     },
     "140": {
       "name": "关羽",
       "job": "战士",
       "lane": "对抗路",
-      "games": 61,
-      "winRate": 54.1
+      "games": 64,
+      "winRate": 53.1
     },
     "141": {
       "name": "貂蝉",
@@ -265,8 +265,8 @@
       "name": "安琪拉",
       "job": "法师",
       "lane": "中路",
-      "games": 42,
-      "winRate": 42.9
+      "games": 45,
+      "winRate": 44.4
     },
     "144": {
       "name": "程咬金",
@@ -286,8 +286,8 @@
       "name": "姜子牙",
       "job": "法师",
       "lane": "中路",
-      "games": 13,
-      "winRate": 53.9
+      "games": 14,
+      "winRate": 50
     },
     "149": {
       "name": "刘邦",
@@ -300,15 +300,15 @@
       "name": "韩信",
       "job": "刺客",
       "lane": "打野",
-      "games": 0,
-      "winRate": null
+      "games": 2,
+      "winRate": 0
     },
     "151": {
       "name": "孙权",
       "job": "射手",
       "lane": "发育路",
-      "games": 10,
-      "winRate": 60
+      "games": 11,
+      "winRate": 63.6
     },
     "152": {
       "name": "王昭君",
@@ -335,22 +335,22 @@
       "name": "艾琳",
       "job": "射手",
       "lane": "发育路",
-      "games": 51,
-      "winRate": 54.9
+      "games": 52,
+      "winRate": 55.8
     },
     "156": {
       "name": "张良",
       "job": "法师",
       "lane": "中路",
-      "games": 8,
-      "winRate": 37.5
+      "games": 9,
+      "winRate": 33.3
     },
     "157": {
       "name": "不知火舞",
       "job": "刺客",
       "lane": "中路",
-      "games": 38,
-      "winRate": 44.7
+      "games": 39,
+      "winRate": 43.6
     },
     "159": {
       "name": "朵莉亚",
@@ -370,8 +370,8 @@
       "name": "橘右京",
       "job": "刺客",
       "lane": "打野",
-      "games": 31,
-      "winRate": 38.7
+      "games": 32,
+      "winRate": 37.5
     },
     "166": {
       "name": "亚瑟",
@@ -398,8 +398,8 @@
       "name": "后羿",
       "job": "射手",
       "lane": "发育路",
-      "games": 8,
-      "winRate": 50
+      "games": 9,
+      "winRate": 44.4
     },
     "170": {
       "name": "刘备",
@@ -412,8 +412,8 @@
       "name": "张飞",
       "job": "辅助",
       "lane": "游走",
-      "games": 71,
-      "winRate": 50.7
+      "games": 75,
+      "winRate": 52
     },
     "172": {
       "name": "蚩奼",
@@ -440,8 +440,8 @@
       "name": "钟馗",
       "job": "辅助",
       "lane": "游走",
-      "games": 48,
-      "winRate": 43.8
+      "games": 52,
+      "winRate": 42.3
     },
     "176": {
       "name": "杨玉环",
@@ -454,29 +454,29 @@
       "name": "苍",
       "job": "射手",
       "lane": "发育路",
-      "games": 42,
-      "winRate": 54.8
+      "games": 46,
+      "winRate": 54.4
     },
     "178": {
       "name": "杨戬",
       "job": "战士",
       "lane": "对抗路",
-      "games": 39,
-      "winRate": 51.3
+      "games": 41,
+      "winRate": 51.2
     },
     "179": {
       "name": "女娲",
       "job": "法师",
       "lane": "中路",
-      "games": 33,
-      "winRate": 60.6
+      "games": 34,
+      "winRate": 61.8
     },
     "180": {
       "name": "哪吒",
       "job": "战士",
       "lane": "对抗路",
-      "games": 25,
-      "winRate": 56
+      "games": 27,
+      "winRate": 55.6
     },
     "182": {
       "name": "干将莫邪",
@@ -503,8 +503,8 @@
       "name": "太乙真人",
       "job": "辅助",
       "lane": "游走",
-      "games": 46,
-      "winRate": 47.8
+      "games": 50,
+      "winRate": 48
     },
     "187": {
       "name": "东皇太一",
@@ -524,8 +524,8 @@
       "name": "鬼谷子",
       "job": "辅助",
       "lane": "游走",
-      "games": 0,
-      "winRate": null
+      "games": 1,
+      "winRate": 100
     },
     "190": {
       "name": "诸葛亮",
@@ -559,8 +559,8 @@
       "name": "苏烈",
       "job": "辅助",
       "lane": "游走",
-      "games": 70,
-      "winRate": 45.7
+      "games": 72,
+      "winRate": 44.4
     },
     "195": {
       "name": "百里玄策",
@@ -573,8 +573,8 @@
       "name": "百里守约",
       "job": "射手",
       "lane": "发育路",
-      "games": 60,
-      "winRate": 45
+      "games": 62,
+      "winRate": 45.2
     },
     "197": {
       "name": "弈星",
@@ -594,15 +594,15 @@
       "name": "公孙离",
       "job": "射手",
       "lane": "发育路",
-      "games": 21,
-      "winRate": 38.1
+      "games": 23,
+      "winRate": 39.1
     },
     "312": {
       "name": "沈梦溪",
       "job": "法师",
       "lane": "中路",
-      "games": 79,
-      "winRate": 51.9
+      "games": 86,
+      "winRate": 52.3
     },
     "501": {
       "name": "明世隐",
@@ -615,15 +615,15 @@
       "name": "裴擒虎",
       "job": "刺客",
       "lane": "打野",
-      "games": 36,
-      "winRate": 55.6
+      "games": 38,
+      "winRate": 55.3
     },
     "503": {
       "name": "狂铁",
       "job": "战士",
       "lane": "对抗路",
-      "games": 60,
-      "winRate": 46.7
+      "games": 62,
+      "winRate": 48.4
     },
     "504": {
       "name": "米莱狄",
@@ -664,8 +664,8 @@
       "name": "盾山",
       "job": "辅助",
       "lane": "游走",
-      "games": 48,
-      "winRate": 56.3
+      "games": 50,
+      "winRate": 58
     },
     "510": {
       "name": "孙策",
@@ -678,8 +678,8 @@
       "name": "猪八戒",
       "job": "坦克",
       "lane": "对抗路",
-      "games": 12,
-      "winRate": 25
+      "games": 13,
+      "winRate": 30.8
     },
     "513": {
       "name": "上官婉儿",
@@ -699,36 +699,36 @@
       "name": "嫦娥",
       "job": "法师",
       "lane": "中路",
-      "games": 12,
-      "winRate": 50
+      "games": 13,
+      "winRate": 53.9
     },
     "517": {
       "name": "大司命",
       "job": "战士",
       "lane": "打野",
-      "games": 28,
+      "games": 30,
       "winRate": 50
     },
     "518": {
       "name": "马超",
       "job": "战士",
       "lane": "对抗路",
-      "games": 36,
-      "winRate": 44.4
+      "games": 38,
+      "winRate": 44.7
     },
     "519": {
       "name": "敖隐",
       "job": "射手",
       "lane": "发育路",
-      "games": 79,
-      "winRate": 51.9
+      "games": 86,
+      "winRate": 51.2
     },
     "521": {
       "name": "海月",
       "job": "法师",
       "lane": "中路",
-      "games": 55,
-      "winRate": 69.1
+      "games": 57,
+      "winRate": 68.4
     },
     "522": {
       "name": "曜",
@@ -741,8 +741,8 @@
       "name": "西施",
       "job": "法师",
       "lane": "中路",
-      "games": 9,
-      "winRate": 22.2
+      "games": 10,
+      "winRate": 20
     },
     "524": {
       "name": "蒙犽",
@@ -755,15 +755,15 @@
       "name": "鲁班大师",
       "job": "辅助",
       "lane": "游走",
-      "games": 30,
-      "winRate": 60
+      "games": 33,
+      "winRate": 60.6
     },
     "527": {
       "name": "蒙恬",
       "job": "坦克",
       "lane": "对抗路",
-      "games": 11,
-      "winRate": 54.6
+      "games": 12,
+      "winRate": 50
     },
     "528": {
       "name": "澜",
@@ -804,15 +804,15 @@
       "name": "夏洛特",
       "job": "战士",
       "lane": "对抗路",
-      "games": 70,
-      "winRate": 44.3
+      "games": 73,
+      "winRate": 45.2
     },
     "537": {
       "name": "司空震",
       "job": "战士",
       "lane": "对抗路",
-      "games": 50,
-      "winRate": 56
+      "games": 56,
+      "winRate": 57.1
     },
     "538": {
       "name": "云缨",
@@ -825,8 +825,8 @@
       "name": "金蝉",
       "job": "法师",
       "lane": "中路",
-      "games": 0,
-      "winRate": null
+      "games": 1,
+      "winRate": 100
     },
     "542": {
       "name": "暃",
@@ -839,57 +839,57 @@
       "name": "赵怀真",
       "job": "战士",
       "lane": "打野",
-      "games": 11,
-      "winRate": 45.5
+      "games": 12,
+      "winRate": 41.7
     },
     "545": {
       "name": "莱西奥",
       "job": "射手",
       "lane": "发育路",
-      "games": 44,
-      "winRate": 47.7
+      "games": 46,
+      "winRate": 47.8
     },
     "547": {
       "name": "卢雅那",
       "job": "射手",
       "lane": "发育路",
-      "games": 16,
-      "winRate": 56.3
+      "games": 18,
+      "winRate": 50
     },
     "548": {
       "name": "戈娅",
       "job": "射手",
       "lane": "发育路",
-      "games": 72,
-      "winRate": 51.4
+      "games": 75,
+      "winRate": 50.7
     },
     "549": {
       "name": "心魔六耳",
       "job": "刺客",
       "lane": "打野",
-      "games": 14,
-      "winRate": 42.9
+      "games": 15,
+      "winRate": 40
     },
     "550": {
       "name": "空空儿",
       "job": "辅助",
       "lane": "游走",
-      "games": 7,
-      "winRate": 71.4
+      "games": 8,
+      "winRate": 75
     },
     "558": {
       "name": "影",
       "job": "战士",
       "lane": "对抗路",
-      "games": 24,
-      "winRate": 54.2
+      "games": 26,
+      "winRate": 53.9
     },
     "563": {
       "name": "海诺",
       "job": "法师",
       "lane": "中路",
-      "games": 4,
-      "winRate": 75
+      "games": 5,
+      "winRate": 80
     },
     "564": {
       "name": "姬小满",
@@ -902,15 +902,15 @@
       "name": "少司缘",
       "job": "辅助",
       "lane": "游走",
-      "games": 66,
+      "games": 68,
       "winRate": 48.5
     },
     "581": {
       "name": "元流之子(坦克)",
       "job": "坦克",
       "lane": "对抗路",
-      "games": 24,
-      "winRate": 54.2
+      "games": 29,
+      "winRate": 55.2
     },
     "582": {
       "name": "元流之子(法师)",
@@ -930,8 +930,8 @@
       "name": "元流之子(射手)",
       "job": "射手",
       "lane": "发育路",
-      "games": 31,
-      "winRate": 38.7
+      "games": 32,
+      "winRate": 40.6
     },
     "585": {
       "name": "元流之子(辅助)",

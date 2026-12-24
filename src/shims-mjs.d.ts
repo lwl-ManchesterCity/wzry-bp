@@ -4,6 +4,8 @@ declare module '*.mjs' {
   export const createMatchupModel: (...args: any[]) => any
   export const createDraftAdvisor: (...args: any[]) => any
   export const createMetaModel: (...args: any[]) => any
+  export const createCounterEngine: (...args: any[]) => any
+  export const createChemistryEngine: (...args: any[]) => any
   export const createLocalReviewEngine: (...args: any[]) => any
   export const normalizeCoachDecision: (raw: any, availableSet: Set<number>, heroMap: Map<number, any>) => any
   export const createCoachRegistry: (context: any) => {

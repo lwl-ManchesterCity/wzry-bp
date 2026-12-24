@@ -267,6 +267,32 @@ export interface RadarBasis {
   axes: RadarAxis[]
 }
 
+export interface CounterHit {
+  byId: number
+  by: string
+  againstIds: number[]
+  against: string[]
+  tier: 'hard' | 'soft'
+  tag: string
+  reason: string
+  weight: number
+}
+
+export interface CounterAnalysis {
+  blueHits: CounterHit[]
+  redHits: CounterHit[]
+  blueScore: number
+  redScore: number
+  diff: number
+}
+
+export interface PhasePoint {
+  key: 'early' | 'mid' | 'late'
+  label: string
+  blue: number
+  red: number
+}
+
 export interface SynergyBasis {
   blue: TeamSynergy
   red: TeamSynergy
@@ -277,6 +303,8 @@ export interface SynergyBasis {
   meta?: MetaCompare | null
   closure?: CompositionCompare | null
   radar?: RadarBasis | null
+  counters?: CounterAnalysis | null
+  phaseCurve?: PhasePoint[] | null
 }
 
 export interface HeroStatLine {

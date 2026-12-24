@@ -454,7 +454,8 @@ export function createTeamPlanner({
       // 整队损失是主信号，个体强度只用来区分「损失差不多」的候选。
       // 权重必须让「有一点损失」压过「零损失但单卡很强」，否则禁用又退回按英雄强度排序。
       // 对方主路已满员时禁了也拆不动阵容，不吃个体兜底分，避免去禁对方根本不需要的路。
-      const adjusted = impact * 8 + (laneBlocked ? 0 : item.adjusted * 0.25)
+      const impactBonus = rawImpact > 0 ? 15 + impact * 8 : 0
+      const adjusted = impactBonus + (laneBlocked ? 0 : item.adjusted * 0.25)
       const reasons = withCandidate && rawImpact > 0.5
         ? [...new Set([
             `禁后对手最佳整队评分下降 ${rawImpact.toFixed(1)}`,

@@ -63,8 +63,9 @@ const favoredText = computed(() => {
     : `${props.snapshot.redName}阵容占优`
 })
 
-const consistencyIssues = computed(() => review.value?.consistency?.issues ?? [])
-const consistencyRepairs = computed(() => review.value?.repairs ?? [])
+const phaseCurve = computed(() => synergyBasis.value?.phaseCurve ?? [])
+const counterAnalysis = computed(() => synergyBasis.value?.counters ?? null)
+const hasCounters = computed(() => Boolean(counterAnalysis.value && (counterAnalysis.value.blueHits.length || counterAnalysis.value.redHits.length)))
 
 // AI 逐手历史按局分组，同一局内按落子顺序排；序号是这一方在本局的第几手禁/选
 const aiHistoryGames = computed(() => {
@@ -376,17 +377,24 @@ onUnmounted(() => {
                 <i :style="{ width: `${review.verdict.blueWinRate}%` }" />
               </div>
               <p>{{ review.verdict.summary }}</p>
-              <div v-if="consistencyRepairs.length" class="verdict-repair">
-                <header><Shield :size="15" />已按程序事实自动纠正 {{ consistencyRepairs.length }} 处</header>
-                <ul>
-                  <li v-for="(item, index) in consistencyRepairs" :key="index">{{ item }}</li>
-                </ul>
-              </div>
-              <div v-if="consistencyIssues.length" class="verdict-conflict">
-                <header><AlertCircle :size="15" />与程序结论仍有出入 · 以下为未自动纠正的软标记</header>
-                <ul>
-                  <li v-for="(issue, index) in consistencyIssues" :key="index">{{ issue }}</li>
-                </ul>
+
+              <!-- 前 / 中 / 后期三段节奏曲线 -->
+              <div v-if="phaseCurve.length" class="phase-curve">
+                <div class="phase-curve-head">
+                  <span><Clock3 :size="13" />前 / 中 / 后期节奏倾向</span>
+                  <small>对比各时间段双方发力窗口</small>
+                </div>
+                <div class="phase-curve-grid">
+                  <div v-for="pt in phaseCurve" :key="pt.key" class="phase-point">
+                    <div class="phase-point-top">
+                      <span>{{ pt.label }}</span>
+                      <b><em class="blue">{{ pt.blue }}%</em> / <em class="red">{{ pt.red }}%</em></b>
+                    </div>
+                    <div class="phase-point-bar">
+                      <i :style="{ width: `${pt.blue}%` }" />
+                    </div>
+                  </div>
+                </div>
               </div>
             </section>
 
@@ -428,11 +436,48 @@ onUnmounted(() => {
               <RadarChart :axes="radarAxes" :blue-name="snapshot.blueName" :red-name="snapshot.redName" />
             </section>
 
+            <section v-if="hasCounters && counterAnalysis" class="counter-basis">
+              <header class="synergy-head">
+                <h3><Shield :size="16" />机制硬克制关系</h3>
+                <span>{{ snapshot.blueName }} {{ counterAnalysis.blueScore }} vs {{ snapshot.redName }} {{ counterAnalysis.redScore }}</span>
+              </header>
+              <div class="counter-grid">
+                <div class="counter-col blue">
+                  <h4>{{ snapshot.blueName }}克制点</h4>
+                  <ul v-if="counterAnalysis.blueHits.length">
+                    <li v-for="hit in counterAnalysis.blueHits" :key="`bc-${hit.byId}-${hit.tag}`" :class="hit.tier">
+                      <div class="counter-hit-top">
+                        <span class="counter-tier">{{ hit.tier === 'hard' ? '天克' : '克制' }}</span>
+                        <b>{{ hit.by }} → {{ hit.against.join('、') }}</b>
+                        <em>{{ hit.tag }}</em>
+                      </div>
+                      <p>{{ hit.reason }}</p>
+                    </li>
+                  </ul>
+                  <p v-else class="counter-empty">未触发明显机制硬克制</p>
+                </div>
+                <div class="counter-col red">
+                  <h4>{{ snapshot.redName }}克制点</h4>
+                  <ul v-if="counterAnalysis.redHits.length">
+                    <li v-for="hit in counterAnalysis.redHits" :key="`rc-${hit.byId}-${hit.tag}`" :class="hit.tier">
+                      <div class="counter-hit-top">
+                        <span class="counter-tier">{{ hit.tier === 'hard' ? '天克' : '克制' }}</span>
+                        <b>{{ hit.by }} → {{ hit.against.join('、') }}</b>
+                        <em>{{ hit.tag }}</em>
+                      </div>
+                      <p>{{ hit.reason }}</p>
+                    </li>
+                  </ul>
+                  <p v-else class="counter-empty">未触发明显机制硬克制</p>
+                </div>
+              </div>
+            </section>
+
             <section v-if="review.matchups.length" class="matchup-section">
               <h3><Swords :size="18" />关键对位与联动</h3>
               <div class="matchup-grid">
                 <article v-for="item in review.matchups" :key="item.title">
-                  <h4>{{ item.title }}<span v-if="item.unverified" class="matchup-flag">未引用事实</span></h4>
+                  <h4>{{ item.title }}</h4>
                   <p>{{ item.analysis }}</p>
                 </article>
               </div>

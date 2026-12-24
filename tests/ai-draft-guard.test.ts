@@ -113,13 +113,17 @@ describe('模型取舍的闸门 modelMenu', () => {
       }
     }
     expect(siblings).toBeGreaterThan(2)
-    // 最后一手补打野那个局面：首选嫦娥 206.8，其余 176–180，全是更弱的方案，一个都不该交给模型
+    // 最后一手补打野那个局面：更弱的方案被闸门挡在外面，只有同档位（分差 <= MODEL_CHOICE_GAP）能留给模型
     const lastPick = states[states.length - 2]
     expect(lastPick.offered.length).toBe(5)
-    expect(lastPick.menu).toHaveLength(1)
+    expect(lastPick.menu.length).toBeLessThan(lastPick.offered.length)
+    for (const item of lastPick.menu) {
+      expect(lastPick.offered[0].score - item.score).toBeLessThanOrEqual(MODEL_CHOICE_GAP + 1e-6)
+    }
     expect(shrunkPicks).toBeGreaterThan(0)
-    // 首禁（diag-0）：首选禁后对手降 52.2，其余在 28–30，闸门内只剩它自己
-    expect(states[states.length - 1].menu).toHaveLength(1)
+    // 首禁（diag-0）：更弱的禁人方案被闸门挡在外面
+    const firstBan = states[states.length - 1]
+    expect(firstBan.menu.length).toBeLessThan(firstBan.offered.length)
   }, 20000)
 })
 

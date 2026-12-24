@@ -5,6 +5,8 @@ import { createSynergyEngine } from '../shared/core/synergy.mjs'
 import { createMatchupModel } from '../shared/core/matchup.mjs'
 import { createMetaModel } from '../shared/core/meta-strength.mjs'
 import { createDraftAdvisor } from '../shared/core/ai-draft.mjs'
+import { createCounterEngine } from '../shared/core/counters.mjs'
+import { createChemistryEngine } from '../shared/core/chemistry.mjs'
 import { createLocalReviewEngine } from '../shared/core/local-review.mjs'
 import { normalizeCoachDecision } from '../shared/coach-protocol.mjs'
 import { applyTacticalAdjustments, createBuiltinCoach, findMissingOppLanes } from '../coaches/builtin/coach.js'
@@ -16,14 +18,19 @@ const heroes = loadJson('heroes.json')
 const synergy = loadJson('hero-synergy.json')
 const macro = loadJson('hero-macro.json')
 const kplStats = loadJson('kpl-stats.json')
+const counters = loadJson('hero-counters.json')
 const heroMap = new Map<number, any>(heroes.map((h: any) => [h.id, h]))
 
 const synergyEngine = createSynergyEngine({ heroes, synergy, macro })
 const matchupModel = createMatchupModel({ heroes, synergy, macro })
 const metaModel = createMetaModel({ heroes, stats: kplStats })
+const counterEngine = createCounterEngine({ counters, heroMap })
+const chemistryEngine = createChemistryEngine({ heroMap, synergy, macro })
 const draftAdvisor = createDraftAdvisor({ heroes, heroMap, kplStats, synergyEngine, synergy, macro })
-const builtinCoach = createBuiltinCoach({ heroes, heroMap, kplStats, draftAdvisor })
-const localReviewEngine = createLocalReviewEngine({ heroMap, kplStats, synergyEngine, matchupModel, metaModel })
+const builtinCoach = createBuiltinCoach({ heroes, heroMap, kplStats, draftAdvisor, counterEngine })
+const localReviewEngine = createLocalReviewEngine({
+  heroMap, kplStats, synergyEngine, matchupModel, metaModel, counterEngine, chemistryEngine,
+})
 
 describe('v3.0 builtin coach & local review engine', () => {
   it('detects missing opponent lanes accurately for Phase-2 ban pinch', () => {
@@ -49,6 +56,42 @@ describe('v3.0 builtin coach & local review engine', () => {
     })
     expect(adjusted[0].id).toBe(111)
     expect(adjusted[0].tacticalReason).toContain('二段卡池')
+  })
+
+  it('actively picks hard counters against opponent mobility cores', () => {
+    // 对手已选 镜(531) + 公孙离(199)：东皇太一(187) 强压制命中 2 人，应反超同分普通游走 廉颇(105)
+    const adjusted = applyTacticalAdjustments({
+      candidates: [
+        { id: 105, name: '廉颇', score: 20, adjusted: 20, reasons: [] },
+        { id: 187, name: '东皇太一', score: 20, adjusted: 20, reasons: [] },
+      ],
+      type: 'pick',
+      myPicks: [],
+      oppPicks: [531, 199],
+      heroMap,
+      kplStats,
+      counterEngine,
+    })
+    expect(adjusted[0].id).toBe(187)
+    expect(adjusted[0].tacticalReason).toContain('机制反制')
+  })
+
+  it('protectively bans hard counters to our already-picked cores', () => {
+    // 我方已选 张飞(171) + 嫦娥(515)：伽罗(508) 破盾天克，Ban 优先级应大幅提升
+    const adjusted = applyTacticalAdjustments({
+      candidates: [
+        { id: 111, name: '孙尚香', score: 20, adjusted: 20, reasons: [] },
+        { id: 508, name: '伽罗', score: 20, adjusted: 20, reasons: [] },
+      ],
+      type: 'ban',
+      myPicks: [171, 515],
+      oppPicks: [],
+      heroMap,
+      kplStats,
+      counterEngine,
+    })
+    expect(adjusted[0].id).toBe(508)
+    expect(adjusted[0].tacticalReason).toContain('保护核心')
   })
 
   it('produces valid coach protocol decisions for both ban and pick without network', () => {

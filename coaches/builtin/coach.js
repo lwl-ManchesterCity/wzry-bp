@@ -39,6 +39,7 @@ export function applyTacticalAdjustments({
   oppPicks,
   heroMap,
   kplStats,
+  counterEngine = null,
 }) {
   const missingOppLanes = type === 'ban' && oppPicks.length >= 3
     ? new Set(findMissingOppLanes(oppPicks, heroMap))
@@ -79,8 +80,26 @@ export function applyTacticalAdjustments({
       }
     }
 
-    // 3. 后手 Counter 加权：对手已明牌至少 3 人时，优先保留带明确对位反制理由的英雄
-    if (isLateCounter) {
+    // 3. 后手 Counter 加权 & 机制硬克制联动（打通 hero-counters.json）
+    if (counterEngine) {
+      if (type === 'pick' && oppPicks.length >= 1) {
+        const check = counterEngine.analyze([cand.id], oppPicks)
+        if (check.blueHits.length) {
+          const topHit = check.blueHits[0]
+          bonus += topHit.tier === 'hard' ? 5.2 : 2.8
+          tacticalReason = `机制反制 · 用${cand.name}克制对手${topHit.against.join('、')}（${topHit.tag}）`
+        }
+      } else if (type === 'ban' && myPicks.length >= 1) {
+        // 保护我方已选核心：对手如果拿到该英雄会天克我方核心，则优先禁掉
+        const threat = counterEngine.analyze([cand.id], myPicks)
+        if (threat.blueHits.some((h) => h.tier === 'hard')) {
+          const topHit = threat.blueHits[0]
+          bonus += 4.6
+          tacticalReason = `保护核心 · 提前封锁天克我方${topHit.against.join('、')}的${cand.name}（${topHit.tag}）`
+        }
+      }
+    }
+    if (isLateCounter && !tacticalReason) {
       const hasCounterReason = (cand.reasons || []).some((r) => /克制|抗控|切入|拆开|处理对方/.test(r))
       if (hasCounterReason) {
         bonus += 3.0
@@ -127,7 +146,7 @@ function buildAlgorithmReason(chosen, type, style) {
 let cachedStyleRanking = null
 
 export function createBuiltinCoach(context) {
-  const { heroes, heroMap, kplStats, draftAdvisor } = context
+  const { heroes, heroMap, kplStats, draftAdvisor, counterEngine = null } = context
 
   function getRankedKeys() {
     if (!cachedStyleRanking) {
@@ -206,6 +225,7 @@ export function createBuiltinCoach(context) {
         oppPicks,
         heroMap,
         kplStats,
+        counterEngine,
       })
 
       const chosen = ranked[0]

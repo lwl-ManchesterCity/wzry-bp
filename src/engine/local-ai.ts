@@ -12,10 +12,13 @@ import heroesData from '../data/heroes.json'
 import synergyData from '../data/hero-synergy.json'
 import macroData from '../data/hero-macro.json'
 import kplStatsData from '../data/kpl-stats.json'
+import countersData from '../data/hero-counters.json'
 import { createSynergyEngine } from '../../shared/core/synergy.mjs'
 import { createMatchupModel } from '../../shared/core/matchup.mjs'
 import { createDraftAdvisor } from '../../shared/core/ai-draft.mjs'
 import { createMetaModel } from '../../shared/core/meta-strength.mjs'
+import { createCounterEngine } from '../../shared/core/counters.mjs'
+import { createChemistryEngine } from '../../shared/core/chemistry.mjs'
 import { createLocalReviewEngine } from '../../shared/core/local-review.mjs'
 import { normalizeCoachDecision } from '../../shared/coach-protocol.mjs'
 import { createCoachRegistry } from '../../coaches/registry.mjs'
@@ -50,6 +53,17 @@ const draftAdvisor = createDraftAdvisor({
   macro: macroData,
 })
 
+const counterEngine = createCounterEngine({
+  counters: countersData,
+  heroMap,
+})
+
+const chemistryEngine = createChemistryEngine({
+  heroMap,
+  synergy: synergyData,
+  macro: macroData,
+})
+
 const coachRegistry = createCoachRegistry({
   heroes,
   heroMap,
@@ -58,6 +72,7 @@ const coachRegistry = createCoachRegistry({
   synergy: synergyData,
   macro: macroData,
   draftAdvisor,
+  counterEngine,
 })
 
 const localReviewEngine = createLocalReviewEngine({
@@ -66,6 +81,8 @@ const localReviewEngine = createLocalReviewEngine({
   synergyEngine,
   matchupModel,
   metaModel,
+  counterEngine,
+  chemistryEngine,
 })
 
 export function listCoaches() {

@@ -110,6 +110,8 @@ export function createLocalReviewEngine({
   synergyEngine,
   matchupModel,
   metaModel,
+  counterEngine = null,
+  chemistryEngine = null,
 }) {
   function pickStats(heroIds) {
     return heroIds.map((id) => {
@@ -165,14 +167,19 @@ export function createLocalReviewEngine({
     const redClosure = judgeComposition(redSynergy, blueSynergy)
     const closureCompare = compareComposition(blueClosure, redClosure)
 
-    // 4. 版本强度
+    // 4. 版本强度、机制硬克制 & 化学反应（经济分配 + 手长风筝）
     const metaCompare = metaModel.compare(bluePicks, redPicks)
     const blueMeta = metaCompare.blue
     const redMeta = metaCompare.red
     const metaPolicy = metaUsagePolicy(Math.abs(closureCompare.gap || 0), metaCompare.sampleReady)
+    const counters = counterEngine
+      ? counterEngine.analyze(bluePicks, redPicks)
+      : { blueHits: [], redHits: [], blueScore: 0, redScore: 0, diff: 0 }
+    const chemistry = chemistryEngine
+      ? chemistryEngine.analyze(bluePicks, redPicks)
+      : { blue: { economyScore: 0, economyStatus: 'balanced', economyNote: '' }, red: { economyScore: 0, economyStatus: 'balanced', economyNote: '' }, economyDiff: 0, kiteEdge: 0, kiteWinner: null, kiteNote: '', totalDiff: 0 }
 
-    // 5. 确定性胜率倾向与综合判断
-    // 未登场英雄按冷门基准分 32 折算进综合版本均分，避免「2个0出场冷门跳过不算反而拉高均分」
+    // 5. 四维唯一裁判公式（体系 30% / 克制与协同 25% / 五轴与对位 25% / 版本强度 20%）
     const UNPLAYED_META_BASELINE = 32
     const effectiveMetaAvg = (metaTeam) => {
       if (!metaTeam?.members?.length) return 50
@@ -186,6 +193,15 @@ export function createLocalReviewEngine({
     const redEffMeta = effectiveMetaAvg(redMeta)
     const effMetaDiff = blueEffMeta - redEffMeta
 
+    // 组合协同防刷分：精选强协同权重大，条件/推导协同封顶计分
+    const comboScoreOf = (teamSyn) => {
+      const explicitStrong = teamSyn.combos.filter((c) => c.tier === 'strong' && c.source !== 'derived').length
+      const derivedStrong = teamSyn.combos.filter((c) => c.tier === 'strong' && c.source === 'derived').length
+      const conditional = Math.min(2, teamSyn.combos.filter((c) => c.tier !== 'strong').length)
+      return explicitStrong * 4.5 + Math.min(2, derivedStrong) * 2.5 + conditional * 1.0
+    }
+    const comboDiff = comboScoreOf(synergyMatchup.blue) - comboScoreOf(synergyMatchup.red)
+
     const closureDiff = blueClosure.passed - redClosure.passed
     const axesWeighted = (
       matchup.axes.teamfight.diff * 0.28
@@ -194,19 +210,34 @@ export function createLocalReviewEngine({
       + matchup.axes.rotate.diff * 0.17
       + matchup.axes.siege.diff * 0.15
     )
-    const strongComboDiff =
-      synergyMatchup.blue.combos.filter((c) => c.tier === 'strong').length
-      - synergyMatchup.red.combos.filter((c) => c.tier === 'strong').length
 
-    // 体系闭环差 >= 2 时体系优先；体系接近时综合五轴净胜、强协同与真实版本强度差
+    // 四大支柱统一折算到 [-22, +22] 胜率偏移量（含化学反应：经济冲突与手长风筝）
+    const pillarClosure = closureDiff * (Math.abs(closureDiff) >= 2 ? 5.2 : 3.4)
+    const pillarCounterSynergy = counters.diff * 0.85 + comboDiff * 0.7 + chemistry.totalDiff * 0.9
+    const pillarAxes = axesWeighted * 0.45
+    const pillarMeta = effMetaDiff * 0.42
+
+    // 体系闭环差 >= 2 时体系优先，避免局部对线分覆盖严重体系缺口
     const rawEdge = Math.abs(closureDiff) >= 2
-      ? closureDiff * 5.2 + axesWeighted * 0.22 + effMetaDiff * 0.22 + strongComboDiff * 1.6
-      : closureDiff * 3.5 + axesWeighted * 0.55 + effMetaDiff * 0.45 + strongComboDiff * 1.8
+      ? pillarClosure + pillarCounterSynergy * 0.65 + pillarAxes * 0.45 + pillarMeta * 0.5
+      : pillarClosure + pillarCounterSynergy + pillarAxes + pillarMeta
 
     const blueWinRate = Math.round(clamp(50 + rawEdge, 28, 72))
     const redWinRate = 100 - blueWinRate
     const favoredSide = Math.abs(blueWinRate - 50) <= 2 ? 'even' : blueWinRate > 50 ? 'blue' : 'red'
     const confidence = Math.abs(blueWinRate - 50) >= 8 ? '高' : Math.abs(blueWinRate - 50) >= 4 ? '中' : '低'
+
+    // 前 / 中 / 后期三段节奏曲线（经济冲突会额外拖累前中期发育）
+    const bPhase = blueSynergy.structure.phaseCount || { early: 0, mid: 0, late: 0 }
+    const rPhase = redSynergy.structure.phaseCount || { early: 0, mid: 0, late: 0 }
+    const earlyDelta = (bPhase.early - rPhase.early) * 3.2 + chemistry.economyDiff * 0.6 + chemistry.kiteEdge * 0.5 + (matchup.axes.lane.diff * 0.28 + matchup.axes.skirmish.diff * 0.22) + rawEdge * 0.38
+    const midDelta = (bPhase.mid - rPhase.mid) * 2.2 + chemistry.economyDiff * 0.8 + chemistry.kiteEdge * 0.6 + (matchup.axes.rotate.diff * 0.22 + matchup.axes.teamfight.diff * 0.22) + rawEdge * 0.65
+    const lateDelta = (bPhase.late - rPhase.late) * 3.8 + chemistry.kiteEdge * 0.5 + (matchup.axes.teamfight.diff * 0.25 + matchup.axes.siege.diff * 0.15) + rawEdge * 0.58
+    const phaseCurve = [
+      { key: 'early', label: '前期 · 0–8m', blue: Math.round(clamp(50 + earlyDelta, 28, 72)) },
+      { key: 'mid', label: '中期 · 8–15m', blue: Math.round(clamp(50 + midDelta, 28, 72)) },
+      { key: 'late', label: '后期 · 15m+', blue: Math.round(clamp(50 + lateDelta, 28, 72)) },
+    ].map((pt) => ({ ...pt, red: 100 - pt.blue }))
 
     const leaderName = favoredSide === 'blue' ? blueName : favoredSide === 'red' ? redName : ''
     const summaryParts = []
@@ -222,8 +253,27 @@ export function createLocalReviewEngine({
     }
     if (closureCompare.paths?.text) summaryParts.push(closureCompare.paths.text)
 
-    // 6. 关键对位卡片（来自逐路对位差值最大的分路 + 跨队结构互动）
+    // 6. 关键对位与克制卡片（机制硬克制优先 + 逐路对位差值最大分路 + 跨队结构互动）
     const matchups = []
+    for (const hit of counters.blueHits.slice(0, 2)) {
+      matchups.push({
+        title: `${blueName}机制克制：${hit.by} 克制 ${hit.against.join('、')}`,
+        analysis: `【${hit.tag}】${hit.reason}`,
+      })
+    }
+    for (const hit of counters.redHits.slice(0, 2)) {
+      matchups.push({
+        title: `${redName}机制克制：${hit.by} 克制 ${hit.against.join('、')}`,
+        analysis: `【${hit.tag}】${hit.reason}`,
+      })
+    }
+    if (chemistry.kiteWinner && chemistry.kiteNote) {
+      const kiterName = chemistry.kiteWinner === 'blue' ? blueName : redName
+      matchups.push({
+        title: `${kiterName}手长风筝压制`,
+        analysis: chemistry.kiteNote,
+      })
+    }
     const sharpLanes = matchup.lanes
       .filter((l) => !l.vacant && Math.abs(l.edge) >= 4)
       .sort((a, b) => Math.abs(b.edge) - Math.abs(a.edge))
@@ -233,27 +283,34 @@ export function createLocalReviewEngine({
       matchups.push({
         title: `${l.lane}对位：${l.blue?.name} vs ${l.red?.name}`,
         analysis: `${winSide}在该路对位领先 ${Math.abs(l.edge)} 分（${l.blue?.score} vs ${l.red?.score}），可通过线权辐射野区与河道资源。`,
-        unverified: false,
       })
     }
     for (const note of synergyMatchup.crossNotes.slice(0, 2)) {
       matchups.push({
         title: '跨队机制博弈',
         analysis: note,
-        unverified: false,
       })
     }
     if (!matchups.length) {
       matchups.push({
         title: '五路对位均衡',
         analysis: '双方各分路对位分差均较小，前中期打野与游走的联动支援将决定边路突破口。',
-        unverified: false,
       })
     }
 
     // 7. 获胜条件
     const keyFactors = []
+    if (counters.blueHits.length && counters.diff >= 3) {
+      const top = counters.blueHits[0]
+      keyFactors.push(`${blueName}的「${top.by}」对 ${top.against.join('、')} 形成${top.tag}，团战盯防到位即可打断对手核心节奏`)
+    } else if (counters.redHits.length && counters.diff <= -3) {
+      const top = counters.redHits[0]
+      keyFactors.push(`${redName}的「${top.by}」对 ${top.against.join('、')} 形成${top.tag}，${blueName}需错位进场或提前消耗解掉克制点`)
+    }
     if (closureCompare.hint?.text) keyFactors.push(closureCompare.hint.text)
+    if (chemistry.blue.economyStatus === 'conflict') keyFactors.push(`${blueName}经济冲突：${chemistry.blue.economyNote}`)
+    if (chemistry.red.economyStatus === 'conflict') keyFactors.push(`${redName}经济冲突：${chemistry.red.economyNote}`)
+    if (chemistry.kiteNote) keyFactors.push(chemistry.kiteNote)
     if (synergyMatchup.blue.combos.length) {
       const c = synergyMatchup.blue.combos[0]
       keyFactors.push(`${blueName}能否围绕「${c.name}」（${c.heroes.join(' + ')}）打出连贯配合`)
@@ -269,6 +326,35 @@ export function createLocalReviewEngine({
       keyFactors.push('10 分钟暗影主宰/暴君节点团战的先手开团与后排保护执行')
     }
 
+    const blueSummary = summarizeTeam({
+      side: 'blue',
+      name: blueName,
+      oppName: redName,
+      synergy: synergyMatchup.blue,
+      closure: blueClosure,
+      axes: matchup.axes,
+      meta: blueMeta,
+      oppClosure: redClosure,
+    })
+    const redSummary = summarizeTeam({
+      side: 'red',
+      name: redName,
+      oppName: blueName,
+      synergy: synergyMatchup.red,
+      closure: redClosure,
+      axes: matchup.axes,
+      meta: redMeta,
+      oppClosure: blueClosure,
+    })
+    if (chemistry.blue.economyNote) {
+      if (chemistry.blue.economyScore > 0) blueSummary.strengths.unshift(chemistry.blue.economyNote)
+      else blueSummary.weaknesses.unshift(chemistry.blue.economyNote)
+    }
+    if (chemistry.red.economyNote) {
+      if (chemistry.red.economyScore > 0) redSummary.strengths.unshift(chemistry.red.economyNote)
+      else redSummary.weaknesses.unshift(chemistry.red.economyNote)
+    }
+
     const reviewPayload = {
       verdict: {
         blueWinRate,
@@ -277,26 +363,8 @@ export function createLocalReviewEngine({
         confidence,
         summary: summaryParts.join(' '),
       },
-      blue: summarizeTeam({
-        side: 'blue',
-        name: blueName,
-        oppName: redName,
-        synergy: synergyMatchup.blue,
-        closure: blueClosure,
-        axes: matchup.axes,
-        meta: blueMeta,
-        oppClosure: redClosure,
-      }),
-      red: summarizeTeam({
-        side: 'red',
-        name: redName,
-        oppName: blueName,
-        synergy: synergyMatchup.red,
-        closure: redClosure,
-        axes: matchup.axes,
-        meta: redMeta,
-        oppClosure: blueClosure,
-      }),
+      blue: blueSummary,
+      red: redSummary,
       matchups: matchups.slice(0, 4),
       keyFactors: keyFactors.slice(0, 4),
       synergyNotes: [],
@@ -330,6 +398,9 @@ export function createLocalReviewEngine({
         red: redMeta,
         policy: metaPolicy,
       },
+      counters,
+      phaseCurve,
+      chemistry,
     }
 
     return {

@@ -2476,6 +2476,56 @@ h1, h2, h3, h4 { margin: 0; }
   background: var(--control-bg); color: var(--text-3); border: 1px solid var(--line);
 }
 
+/* 5. 裁判引擎升级：前/中/后期节奏曲线 + 机制硬克制卡片 */
+.phase-curve {
+  margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line-2);
+  display: flex; flex-direction: column; gap: 9px;
+}
+.phase-curve-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.phase-curve-head span {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 11px; font-weight: 600; color: var(--text-2);
+}
+.phase-curve-head small { font-size: 10px; color: var(--text-4); }
+.phase-curve-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.phase-point {
+  padding: 8px 10px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--card-inset-2-bg);
+  display: flex; flex-direction: column; gap: 6px;
+}
+.phase-point-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 10.5px; }
+.phase-point-top span { color: var(--text-3); }
+.phase-point-top b { font-family: 'Barlow Condensed', sans-serif; font-size: 11.5px; font-weight: 600; color: var(--text-4); }
+.phase-point-top em { font-style: normal; }
+.phase-point-top em.blue { color: var(--blue-2); }
+.phase-point-top em.red { color: var(--red-2); }
+.phase-point-bar { height: 4px; border-radius: 999px; overflow: hidden; background: var(--red); }
+.phase-point-bar i { display: block; height: 100%; background: var(--blue); }
+
+.counter-basis {
+  padding: 13px 15px 12px; border: 1px solid var(--line-2); border-radius: var(--r-m);
+  background: var(--basis-grad-bg);
+}
+.counter-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.counter-col h4 { margin: 0 0 8px; font-size: 11px; font-weight: 600; color: var(--text-3); }
+.counter-col.blue h4 { color: var(--blue-2); }
+.counter-col.red h4 { color: var(--red-2); }
+.counter-col ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+.counter-col li {
+  padding: 8px 10px; border-radius: 7px; border: 1px solid var(--line); background: var(--card-inset-bg);
+}
+.counter-col li.hard { border-left: 2.5px solid var(--gold-2); }
+.counter-col li.soft { border-left: 2.5px solid var(--line-3); }
+.counter-hit-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11px; }
+.counter-tier {
+  padding: 1px 5px; border-radius: 4px; font-size: 9px; font-weight: 700;
+  background: rgba(var(--gold-rgb), .18); color: var(--gold-2);
+}
+.counter-hit-top b { color: var(--text); font-weight: 600; }
+.counter-hit-top em { margin-left: auto; font-style: normal; font-size: 9.5px; color: var(--text-4); }
+.counter-col li p { margin: 4px 0 0; font-size: 10.5px; line-height: 1.6; color: var(--text-3); }
+.counter-empty { margin: 0; font-size: 10.5px; color: var(--text-4); }
+
 /* ---------- 移动端：窄屏单列、页面整体滚动 ---------- */
 @media (max-width: 900px) {
   html, body { min-width: 0; height: auto; overflow-x: hidden; overflow-y: auto; }
