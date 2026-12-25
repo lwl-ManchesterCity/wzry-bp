@@ -4,13 +4,18 @@
  * 核心 BP 执教哲学：整队视角、稀缺先锁、卡池断路、每局全力。
  *
  * 算法思路（全部自研，不调用裁判引擎，只读 context 里的原始数据）：
- * 1. 版本强度：巅峰赛梯度分 × KPL 登场数/胜率（贝叶斯收缩）合成每名英雄的底牌分。
+ * 1. 版本强度：以巅峰赛梯度榜为准，底牌分 = 梯度分；KPL 胜率只对大样本做 ±3 分以内的微调，
+ *    不再按登场场次加热度分（梯度榜比 KPL 旧快照新，按场次加权会压低新晋 T0/T0.5）。
  * 2. 整队评估：五路落位代价 → 七项闭环硬约束（前排 ≥ 6、硬开团点、脆皮大核配保人、混伤、
- *    强势期对齐、成型强协同、胜利路径）→ 控制/清线/手长/经济/对线结构分
- *    → 协同加成（组合库 + 按满级特质推导的保护链/开团接火等）→ 对已知对手的机制克制与结构对位。
+ *    强势期对齐、成型强协同、胜利路径）+ 非体系双游走约束（第二名主路游走明显扣分，
+ *    有正印中单且带可摇摆中路的游走时只扣一点）→ 控制/清线/手长/经济/对线结构分
+ *    → 协同加成（组合库 + 按满级特质推导的保护链/开团接火等）→ 对已知对手的机制克制与结构对位
+    （克制给足分量：针对对手核心拿硬克、避开被克制的核心，Ban 掉天克我方核心的英雄）。
  * 3. 每一手 Pick 只问「它能凑出的最强五人闭环」：剩 1–2 人时按缺路精确枚举补全，
- *    剩 3–4 人时束搜索补全；单手位再扣「队友被抢/被 Ban 的期望损失」与「核心过早暴露被反制的威胁」。
- * 4. 每一手 Ban = 对手最佳补全的降幅 + 保护我方核心 − 我方自损；对手英雄池按其全局已用精确剔除。
+ *    剩 3–4 人时束搜索补全；两种补全都遵守同组形态互斥（pickGroup，如元流之子的五个职业）。
+ *    单手位再扣「队友被抢/被 Ban 的期望损失」与「核心过早暴露被反制的威胁」。
+ * 4. 每一手 Ban = 对手最佳补全的降幅 + 保护我方核心 − 我方自损；对手英雄池按其全局已用精确剔除，
+ *    已被任一方选走的形态组不再浪费 Ban 位。
  * 5. 系列赛不留牌：竞技场逐局裁决，实测前几局藏牌丢掉的小局多于留牌换回的，所以每局都派当前最强体系。
  */
 
@@ -23,6 +28,19 @@ const REASON_TAIL = '保持五路闭环与团战成型'
 // 所以只有池子里确实凑不齐五路时才会出现，那时所有候选同罚、不影响相对选择。
 const LANE_FIT = [0, 2.5, 6]
 const OFF_LANE = 60
+
+// KPL 胜率微调：只信大样本（登场越多越接近全额），换算后夹在 ±3 分内；登场场次本身不加分
+const KPL_GAIN = 0.2
+const KPL_TRUST_GAMES = 40
+const KPL_MAX_ADJUST = 3
+
+// 非体系双游走：队内第二名主路游走的扣分，量级对齐「一项闭环不达标」；
+// 有正印中单、且游走里有可摇摆中路的（体系双辅）只扣一点
+const ROAM_PENALTY = 12
+const ROAM_SYSTEM_PENALTY = 1.6
+// 「可摇摆中路的游走」豁免名单：大乔 191 / 孙膑 118 / 少司缘 577。
+// v7.0 规则原文把少司缘写成了 582（数据里 582 是主路中路的元流之子·法师），两个 ID 都留着，582 不会被触发。
+const MID_FLEX_ROAM_IDS = [191, 118, 577, 582]
 
 // 束搜索宽度 / 每个节点展开数 / 精修精确降幅的候选上限 / 精修范围（近似分落后第一名不超过多少）/ 稀缺判断的候选数
 const BEAM_WIDTH = 6
@@ -70,7 +88,10 @@ const A_FLANKERS = 25
 const A_LANE0 = 26 // 26–30：按主路拆开的对线强度
 const A_PROTECTORS = 31
 const A_FRAGILE = 32
-const AGG_SLOTS = 33
+const A_ROAM = 33 // 主路游走人数
+const A_MIDFLEX = 34 // 其中在豁免名单里的游走人数
+const A_PMID = 35 // 正印中单（主路中路）人数
+const AGG_SLOTS = 36
 
 // 衍生协同判定用的英雄标志位（按特质推导，不依赖组合库；除保人型外都要求特质满级 3）
 const F_PROTECTOR = 1 // 保人型
@@ -187,6 +208,10 @@ export function createCoach(context) {
   const CLASS = new Int8Array(N)
   const LANE_BITS = new Int8Array(N)
   const PRIMARY = new Int8Array(N)
+  const IS_ROAM = new Uint8Array(N)
+  const IS_MID = new Uint8Array(N)
+  const IS_MIDFLEX = new Uint8Array(N)
+  const GROUP = new Int32Array(N)
   const FIT = new Float32Array(N * 5).fill(OFF_LANE)
   const FRAGILE = new Uint8Array(N)
   const FRONT = new Int8Array(N)
@@ -234,6 +259,9 @@ export function createCoach(context) {
   const macroSource = macro.traits || {}
   const tierSource = metaTiers.heroes || {}
   const statSource = kplStats.heroes || {}
+  const midFlexIds = new Set(MID_FLEX_ROAM_IDS)
+  const groupIndex = new Map()
+  const tierFallback = Number.isFinite(Number(tierScores.T2)) ? Number(tierScores.T2) : 58
 
   list.forEach((hero, i) => {
     const id = Number(hero.id)
@@ -242,6 +270,13 @@ export function createCoach(context) {
     NAME[i] = String(hero.name ?? id)
     CLASS[i] = num(hero.classId)
     PRIMARY[i] = 4
+
+    // 同组形态互斥用的组号：pickGroup 只认非空字符串与有限数字（和引擎按值判等一致），其余各自成组
+    const rawGroup = hero.pickGroup
+    const groupKey = typeof rawGroup === 'string' && rawGroup ? `g:s:${rawGroup}`
+      : typeof rawGroup === 'number' && Number.isFinite(rawGroup) ? `g:n:${rawGroup}` : `s:${id}`
+    if (!groupIndex.has(groupKey)) groupIndex.set(groupKey, groupIndex.size)
+    GROUP[i] = groupIndex.get(groupKey)
 
     const lanes = []
     for (const raw of Array.isArray(hero.laneIds) ? hero.laneIds : []) {
@@ -253,6 +288,10 @@ export function createCoach(context) {
       FIT[i * 5 + lane - 1] = LANE_FIT[Math.min(order, 2)]
     })
     if (lanes.length) PRIMARY[i] = lanes[0] - 1
+    // 主路游走 / 正印中单 / 可摇摆中路的游走：双游走约束只看主路，不看副路
+    IS_ROAM[i] = lanes.length && lanes[0] === 5 ? 1 : 0
+    IS_MID[i] = lanes.length && lanes[0] === 3 ? 1 : 0
+    IS_MIDFLEX[i] = IS_ROAM[i] && midFlexIds.has(id) ? 1 : 0
 
     const trait = traitSource[String(id)]
     const t = Array.isArray(trait) ? trait : []
@@ -280,17 +319,22 @@ export function createCoach(context) {
     const tierInfo = tierSource[String(id)]
     TIER[i] = tierInfo && tierInfo.tier ? String(tierInfo.tier) : ''
     TAG[i] = tierInfo && tierInfo.tag ? String(tierInfo.tag) : ''
-    const tierScore = TIER[i] && Number.isFinite(Number(tierScores[TIER[i]])) ? Number(tierScores[TIER[i]]) : 50
+    const tierScore = TIER[i] && Number.isFinite(Number(tierScores[TIER[i]])) ? Number(tierScores[TIER[i]]) : tierFallback
 
-    // KPL 胜率按登场数向 50% 收缩，登场越多越可信；登场数本身也给一点版本热度分
+    // 底牌分以梯度榜为准。KPL 胜率只对大样本做微调：登场 40 场算一半可信，胜率每偏离 50% 十个点算 2 分，
+    // 整体夹在 ±3 分内；登场场次不再折算成热度分。
     const stat = statSource[String(id)]
     const games = Math.max(0, num(stat?.games))
-    const winRate = Number(stat?.winRate)
-    let kpl = 50
+    // 胜率缺失或类型不对（null、空串、布尔）不能当成数值：只认 number
+    const rawRate = stat?.winRate
+    const winRate = typeof rawRate === 'number' ? rawRate : NaN
+    let adjust = 0
     if (games > 0 && Number.isFinite(winRate)) {
-      kpl = 50 + (winRate - 50) * (Math.min(games, 120) / (Math.min(games, 120) + 25)) * 2.5
+      adjust = (winRate - 50) * KPL_GAIN * (games / (games + KPL_TRUST_GAMES))
+      if (adjust > KPL_MAX_ADJUST) adjust = KPL_MAX_ADJUST
+      else if (adjust < -KPL_MAX_ADJUST) adjust = -KPL_MAX_ADJUST
     }
-    POWER[i] = 0.7 * tierScore + 0.3 * kpl + Math.min(4, games / 20)
+    POWER[i] = tierScore + adjust
 
     // 高吃钱大核：输出/爆发高、不吃前排、非辅助
     const carryScore = 0.55 * DPS[i] + 0.45 * BURST[i]
@@ -441,6 +485,9 @@ export function createCoach(context) {
     let squishy = 0
     let protectors = 0
     let fragile = 0
+    let roam = 0
+    let midflex = 0
+    let pmid = 0
     let lane = 0
     let flankers = 0
     let lane0 = 0
@@ -484,6 +531,9 @@ export function createCoach(context) {
       }
       if (PEEL[i] >= 2) protectors += 1
       if (FRAGILE[i]) fragile += 1
+      roam += IS_ROAM[i]
+      midflex += IS_MIDFLEX[i]
+      pmid += IS_MID[i]
       lane += LANE_SCORE[i]
       if (FLANK[i] >= 2) flankers += 1
       const pLane = PRIMARY[i]
@@ -526,6 +576,9 @@ export function createCoach(context) {
     out[A_LANE0 + 4] = lane4
     out[A_PROTECTORS] = protectors
     out[A_FRAGILE] = fragile
+    out[A_ROAM] = roam
+    out[A_MIDFLEX] = midflex
+    out[A_PMID] = pmid
   }
 
   /** 结构分：满阵时七项闭环逐条硬约束；残阵把阈值按 k/5 等比缩放，只起「是否在轨道上」的引导作用 */
@@ -592,6 +645,14 @@ export function createCoach(context) {
       if (a[A_FLANKERS] >= 2) paths += 1
       s += paths === 0 ? -fail : 0.8 * (paths - 1)
     }
+    // 7) 非体系双游走：队内第二名主路游走明显扣分；有正印中单、且游走里有可摇摆中路的（体系双辅）只扣一点。
+    //    残阵里若已凑了两个不豁免的游走，后面怎么补都躲不掉，同样全额扣；带豁免游走但还缺正印中单的先扣一半。
+    //    豁免只认恰好两名游走：三名及以上一律全额扣。
+    if (a[A_ROAM] >= 2) {
+      if (a[A_ROAM] === 2 && a[A_PMID] > 0 && a[A_MIDFLEX] > 0) s -= ROAM_SYSTEM_PENALTY * f
+      else if (a[A_ROAM] === 2 && !full && a[A_MIDFLEX] > 0) s -= 0.5 * ROAM_PENALTY
+      else s -= ROAM_PENALTY
+    }
     return s
   }
 
@@ -656,6 +717,8 @@ export function createCoach(context) {
     return { ids: ids.slice(), n: ids.length, a }
   }
 
+  // 机制克制的分量：硬克 ≈ 8.4、软克 ≈ 3.6（被克制方向略低），量级约等于两次 T1→T0 的升级。
+  // 选人预筛、核心暴露风险与 Ban 的保护分用的是同一比例。
   /** 对位分：机制克制按已选对手全额计入，结构对位按对手已选比例加权（读 AGG） */
   function matchup(ids, k, opp) {
     const w = opp.n / 5
@@ -669,9 +732,9 @@ export function createCoach(context) {
       for (let b = 0; b < oids.length; b += 1) {
         const j = oids[b]
         const hit = C_HIT[row + j]
-        if (hit) s += (hit === 2 ? 2.8 : 1.2) * IMP[j] * cw
+        if (hit) s += (hit === 2 ? 8.4 : 3.6) * IMP[j] * cw
         const recv = C_HIT[j * N + i]
-        if (recv) s -= (recv === 2 ? 2.4 : 1) * IMP[i] * (1 - (0.2 * CR[i]) / 3) * cw
+        if (recv) s -= (recv === 2 ? 7.2 : 3) * IMP[i] * (1 - (0.2 * CR[i]) / 3) * cw
       }
     }
     const disengage = AGG[A_PEEL] + 0.5 * AGG[A_CTRL]
@@ -719,6 +782,11 @@ export function createCoach(context) {
   const MARK_OPPPOOL = new Uint8Array(N)
   const MARK_MYUSED = new Uint8Array(N)
   const MARK_OPPUSED = new Uint8Array(N)
+  // 同组形态互斥：束搜索 / 精确补全各自记着「残阵已占用的形态组」；决策时双方英雄池各自要剔除的形态组另记
+  const GROUP_LOCK = new Uint8Array(N)
+  const GROUP_LOCK_X = new Uint8Array(N)
+  const LOCK_MY = new Uint8Array(N)
+  const LOCK_OPP = new Uint8Array(N)
   const AFFINITY = new Float32Array(N)
   const SEL_IDX = new Int32Array(48)
   const SEL_SCORE = new Float32Array(48)
@@ -744,14 +812,26 @@ export function createCoach(context) {
     const oids = opp ? opp.ids : null
     const oppN = oids ? oids.length : 0
 
-    for (let a = 0; a < k; a += 1) MARK[partial[a]] = 1
+    const roamNow = AGG_SELECT[A_ROAM]
+    for (let a = 0; a < k; a += 1) {
+      MARK[partial[a]] = 1
+      GROUP_LOCK[GROUP[partial[a]]] = 1
+    }
     let count = 0
     for (let p = 0; p < pool.length; p += 1) {
       const i = pool[p]
-      if (MARK[i]) continue
+      // 同组形态互斥：残阵里已有的形态，同组其余形态不再参与补全
+      if (MARK[i] || GROUP_LOCK[GROUP[i]]) continue
       let sc = POWER[i]
       if (need & (1 << PRIMARY[i])) sc += 7
       else if (need & LANE_BITS[i]) sc += 3
+      // 非体系双游走：队里已有主路游走时，再来的主路游走按整队评估的口径先扣一档
+      if (roamNow >= 1 && IS_ROAM[i]) {
+        const flex = AGG_SELECT[A_MIDFLEX] > 0 || IS_MIDFLEX[i] === 1
+        if (roamNow === 1 && AGG_SELECT[A_PMID] > 0 && flex) sc -= ROAM_SYSTEM_PENALTY
+        else if (flex && roamNow === 1 && k < 4) sc -= 0.5 * ROAM_PENALTY
+        else sc -= ROAM_PENALTY
+      }
       if (needFront && FRONT[i] >= 2) sc += 3
       if (needEngage && ENGAGE[i] >= 3) sc += 2
       if (needPeel && PEEL[i] >= 2) sc += 2
@@ -767,9 +847,9 @@ export function createCoach(context) {
       for (let b = 0; b < oppN; b += 1) {
         const j = oids[b]
         const hit = C_HIT[i * N + j]
-        if (hit) sc += (hit === 2 ? 3 : 1.3) * IMP[j]
+        if (hit) sc += (hit === 2 ? 9 : 3.9) * IMP[j]
         const recv = C_HIT[j * N + i]
-        if (recv) sc -= (recv === 2 ? 2 : 0.8) * IMP[i]
+        if (recv) sc -= (recv === 2 ? 6 : 2.4) * IMP[i]
       }
       if (count === limit && sc <= SEL_SCORE[count - 1]) continue
       let pos = count < limit ? count++ : limit - 1
@@ -781,7 +861,10 @@ export function createCoach(context) {
       SEL_SCORE[pos] = sc
       SEL_IDX[pos] = i
     }
-    for (let a = 0; a < k; a += 1) MARK[partial[a]] = 0
+    for (let a = 0; a < k; a += 1) {
+      MARK[partial[a]] = 0
+      GROUP_LOCK[GROUP[partial[a]]] = 0
+    }
     return count
   }
 
@@ -848,11 +931,15 @@ export function createCoach(context) {
   function exactCompletions(seed, pool, opp, groups) {
     const k = seed.length
     const out = []
+    // 同组形态互斥：残阵里已有的形态，同组其余形态不参与补全
+    for (let a = 0; a < k; a += 1) GROUP_LOCK_X[GROUP[seed[a]]] = 1
     const push = (ids) => out.push({ ids, value: evalLineup(ids, 5, opp) })
     if (k >= 5) {
       if (k === 5) push(seed.slice())
     } else if (k === 4) {
-      for (let p = 0; p < pool.length; p += 1) push(seed.concat(pool[p]))
+      for (let p = 0; p < pool.length; p += 1) {
+        if (!GROUP_LOCK_X[GROUP[pool[p]]]) push(seed.concat(pool[p]))
+      }
     } else {
       const need = needMask(seed)
       const lanes = []
@@ -861,13 +948,14 @@ export function createCoach(context) {
       }
       const cover = lanes.map(() => [])
       for (let p = 0; p < pool.length; p += 1) {
+        if (GROUP_LOCK_X[GROUP[pool[p]]]) continue
         for (let l = 0; l < lanes.length; l += 1) {
           if (LANE_BITS[pool[p]] & (1 << lanes[l])) cover[l].push(pool[p])
         }
       }
       const seen = new Set()
       const add = (y, z) => {
-        if (y === z) return
+        if (y === z || GROUP[y] === GROUP[z]) return
         const key = y < z ? y * N + z : z * N + y
         if (seen.has(key)) return
         seen.add(key)
@@ -914,6 +1002,7 @@ export function createCoach(context) {
         }
       }
     }
+    for (let a = 0; a < k; a += 1) GROUP_LOCK_X[GROUP[seed[a]]] = 0
     return out
   }
 
@@ -986,7 +1075,8 @@ export function createCoach(context) {
   // ===================================================================
   /** 这一手不锁 x，被对手抢走或禁掉的概率估计 */
   function snipeRisk(x) {
-    const base = Math.max(0, Math.min(1, (POWER[x] - 56) / 34))
+    // 按梯度分刻度：T2 及以下没人抢，T1 约 0.29，T0.5 约 0.49，T0 约 0.65
+    const base = Math.max(0, Math.min(1, (POWER[x] - 58) / 49))
     if (base <= 0) return 0
     let laneF = 0.3
     if (D.oppNeed & (1 << PRIMARY[x])) laneF = 1
@@ -1020,7 +1110,7 @@ export function createCoach(context) {
     if (!threats.length) return 0
     let weight = 0
     for (let a = 0; a < threats.length; a += 1) {
-      if (MARK_OPPPOOL[threats[a][0]] && !MARK_TAKEN[threats[a][0]]) weight += threats[a][1] === 2 ? 2.6 : 1.1
+      if (MARK_OPPPOOL[threats[a][0]] && !MARK_TAKEN[threats[a][0]]) weight += threats[a][1] === 2 ? 7.8 : 3.3
     }
     return weight * IMP[h] * Math.min(1, oppPicksAfter / 2) * 0.9
   }
@@ -1094,7 +1184,7 @@ export function createCoach(context) {
         if (items.length && nowMs() > D.deadline) break
         const h = cands[c]
         const seed = myPicks.concat(h)
-        const rest = myPool.filter((i) => i !== h)
+        const rest = myPool.filter((i) => i !== h && GROUP[i] !== GROUP[h])
         const port = beamComplete(seed, rest, opp, 10)
         if (!port.length) continue
         const top = port[0]
@@ -1155,13 +1245,13 @@ export function createCoach(context) {
         const i = pool[q]
         if (i !== h && PRIMARY[i] === PRIMARY[h] && POWER[i] > alt) alt = POWER[i]
       }
-      // 禁掉的收益按对手拿到的价值算，自损按我方计划的依赖度打折
-      const gain = 0.5 * (POWER[h] - 58) + 0.4 * Math.max(0, POWER[h] - alt)
+      // 禁掉的收益按对手拿到的价值算，自损按我方计划的依赖度打折（T0 约 10 分、T1 约 3.7 分，T2 以下为负）
+      const gain = 0.35 * (POWER[h] - 61) + 0.28 * Math.max(0, POWER[h] - alt)
       const myLoss = gain * (0.35 + 0.65 * AFFINITY[h])
       let protect = 0
       for (let a = 0; a < plan.length; a += 1) {
         const c = C_HIT[h * N + plan[a]]
-        if (c) protect += (c === 2 ? 2.4 : 1) * IMP[plan[a]]
+        if (c) protect += (c === 2 ? 7.2 : 3) * IMP[plan[a]]
       }
       const score = gain + protect - 1.1 * myLoss + jitter(h)
       items.push({ h, score, oppGain: gain, myLoss, protect, plan, target: null })
@@ -1171,8 +1261,9 @@ export function createCoach(context) {
   }
 
   function rankBans(myPicks, oppPicks, myPool, oppPool, jitter) {
-    // 只考虑双方都还能选的英雄：禁掉对手已用过的英雄纯属自损
-    const pool = myPool.filter((i) => MARK_OPPPOOL[i])
+    // 只考虑对手还能选的英雄：禁掉对手已用过的、或已被同组锁定的英雄纯属自损。
+    // 我方前几局用过的英雄照样能禁（我方本来就选不了，禁掉只亏对手）。
+    const pool = oppPool.slice()
     if (!pool.length) return []
     if (myPicks.length + oppPicks.length === 0) return rankFirstBans(pool, myPool, jitter)
 
@@ -1190,13 +1281,13 @@ export function createCoach(context) {
       let protect = 0
       for (let a = 0; a < myPicks.length; a += 1) {
         const c = C_HIT[h * N + myPicks[a]]
-        if (c) protect += (c === 2 ? 2 : 0.8) * IMP[myPicks[a]]
+        if (c) protect += (c === 2 ? 6 : 2.4) * IMP[myPicks[a]]
       }
       for (let a = 0; a < myList[0].ids.length; a += 1) {
         const y = myList[0].ids[a]
         if (MARK_TAKEN[y]) continue
         const c = C_HIT[h * N + y]
-        if (c) protect += (c === 2 ? 1.2 : 0.5) * IMP[y]
+        if (c) protect += (c === 2 ? 3.6 : 1.5) * IMP[y]
       }
       const score = oppGain + 0.8 * protect - 1.2 * myLoss + jitter(h)
       items.push({ h, score, oppGain, myLoss, protect, plan: myList[0].ids, target: oppList[0].ids })
@@ -1303,19 +1394,48 @@ export function createCoach(context) {
   // ===================================================================
   function safePick(st, avail) {
     const side = st.side === 'red' ? 'red' : 'blue'
+    const game = st.currentGame || {}
+    const isPeak = game.isPeak === true
+    const actions = Array.isArray(game.actions) ? game.actions : []
     const picks = []
-    for (const act of Array.isArray(st.currentGame?.actions) ? st.currentGame.actions : []) {
+    for (let a = 0; a < actions.length; a += 1) {
+      const act = actions[a]
       if (act?.type === 'pick' && act.side === side) {
         const i = idxOf.get(Number(act.heroId))
         if (i !== undefined) picks.push(i)
       }
     }
     const need = needMask(picks)
+    // 兜底同样避开同组形态，以及会让队里出现第二名主路游走的英雄。
+    // 同组互斥按引擎口径：普通局里任一方选过的组都不能再选，全局 BP 下本队前几局用过的组也不能再用
+    const groups = new Set()
+    let roam = false
+    for (let a = 0; a < picks.length; a += 1) {
+      groups.add(GROUP[picks[a]])
+      if (IS_ROAM[picks[a]]) roam = true
+    }
+    if (!isPeak) {
+      for (let a = 0; a < actions.length; a += 1) {
+        const i = idxOf.get(Number(actions[a]?.heroId))
+        if (actions[a]?.type === 'pick' && i !== undefined) groups.add(GROUP[i])
+      }
+      if (st.settings?.mode === 'global') {
+        for (const prev of Array.isArray(st.previousGames) ? st.previousGames : []) {
+          const records = Array.isArray(prev?.actions) ? prev.actions : []
+          for (let a = 0; a < records.length; a += 1) {
+            const i = idxOf.get(Number(records[a]?.heroId))
+            if (!prev?.isPeak && records[a]?.type === 'pick' && records[a]?.side === side && i !== undefined) groups.add(GROUP[i])
+          }
+        }
+      }
+    }
     let best = null
     for (const id of avail) {
       const i = idxOf.get(id)
       let score = i === undefined ? -1 : POWER[i]
       if (st.type !== 'ban' && i !== undefined) {
+        if (groups.has(GROUP[i])) score -= 200
+        else if (roam && IS_ROAM[i]) score -= 40
         if (!(need & LANE_BITS[i])) score -= 30
         else if (!(need & (1 << PRIMARY[i])) && LANE_BITS[i] !== 31) score -= 6
       }
@@ -1352,10 +1472,12 @@ export function createCoach(context) {
     }
     if (type === 'pick' && myPicks.length >= 5) return null
 
-    // 双方英雄池：全局 BP 下各自剔除自己前几局用过的英雄
+    // 双方英雄池：全局 BP 下各自剔除自己前几局用过的英雄与形态组（巅峰盲选不受全局限制，全部英雄重新可用）
     MARK_MYUSED.fill(0)
     MARK_OPPUSED.fill(0)
-    if (mode === 'global') {
+    LOCK_MY.fill(0)
+    LOCK_OPP.fill(0)
+    if (mode === 'global' && !isPeak) {
       for (let g = 0; g < previous.length; g += 1) {
         const records = Array.isArray(previous[g]?.actions) ? previous[g].actions : []
         if (previous[g]?.isPeak) continue
@@ -1363,9 +1485,26 @@ export function createCoach(context) {
           const act = records[a]
           if (!act || act.type !== 'pick') continue
           const i = idxOf.get(Number(act.heroId))
-          if (i !== undefined) (act.side === side ? MARK_MYUSED : MARK_OPPUSED)[i] = 1
+          if (i === undefined) continue
+          if (act.side === side) {
+            MARK_MYUSED[i] = 1
+            LOCK_MY[GROUP[i]] = 1
+          } else {
+            MARK_OPPUSED[i] = 1
+            LOCK_OPP[GROUP[i]] = 1
+          }
         }
       }
+    }
+    // 同组形态互斥（pickGroup，如元流之子的五个职业）：普通局里任一方选过某形态，该组其余形态双方都不能再选；
+    // 巅峰盲选只看本队。被占用的形态不再当候选，也不会被拿来当 Ban 目标浪费 Ban 位。
+    for (let a = 0; a < myPicks.length; a += 1) {
+      LOCK_MY[GROUP[myPicks[a]]] = 1
+      if (!isPeak) LOCK_OPP[GROUP[myPicks[a]]] = 1
+    }
+    for (let a = 0; a < oppPicks.length; a += 1) {
+      LOCK_OPP[GROUP[oppPicks[a]]] = 1
+      if (!isPeak) LOCK_MY[GROUP[oppPicks[a]]] = 1
     }
     const myPool = []
     const oppPool = []
@@ -1373,8 +1512,8 @@ export function createCoach(context) {
       const i = idxOf.get(avail[a])
       if (i === undefined || MARK_POOL[i]) continue
       MARK_POOL[i] = 1
-      if (!MARK_MYUSED[i]) myPool.push(i)
-      if (!MARK_OPPUSED[i]) oppPool.push(i)
+      if (!MARK_MYUSED[i] && !LOCK_MY[GROUP[i]]) myPool.push(i)
+      if (!MARK_OPPUSED[i] && !LOCK_OPP[GROUP[i]]) oppPool.push(i)
     }
     MARK_POOL.fill(0)
     if (isPeak) {
@@ -1388,6 +1527,9 @@ export function createCoach(context) {
     const step = isPeak ? myPicks.length : actions.length
     const after = order && step < order.length ? interventionsAfter(order, step, side) : { picks: 0, bans: 0, oppPicksAfter: 0 }
 
+    // 形态组锁每次决策从干净状态开始：上次决策若中途异常退出，不会把锁带到这一次
+    GROUP_LOCK.fill(0)
+    GROUP_LOCK_X.fill(0)
     MARK_TAKEN.fill(0)
     MARK_OPPPOOL.fill(0)
     for (let a = 0; a < myPicks.length; a += 1) MARK_TAKEN[myPicks[a]] = 1
@@ -1453,6 +1595,23 @@ export function createCoach(context) {
     }
     return out
   }
+  // 预热用的确定性样本：同组的一对形态、不在豁免名单的主路游走、豁免游走、正印中单
+  const multiPair = []
+  for (let a = 0; a < N && multiPair.length < 2; a += 1) {
+    for (let b = a + 1; b < N; b += 1) {
+      if (GROUP[a] === GROUP[b]) {
+        multiPair.push(a, b)
+        break
+      }
+    }
+  }
+  const plainRoamers = []
+  const flexRoamers = []
+  const mids = []
+  for (let i = 0; i < N; i += 1) {
+    if (IS_ROAM[i]) (IS_MIDFLEX[i] ? flexRoamers : plainRoamers).push(i)
+    if (IS_MID[i]) mids.push(i)
+  }
 
   function warmUp() {
     try {
@@ -1471,6 +1630,24 @@ export function createCoach(context) {
         // 池子不足以补满的退化局面
         beamComplete(warmPick(3), warmPick(1 + Math.floor(warmRand() * 2)), null, 5)
         exactCompletions(warmPick(2), warmPick(1), null, null)
+      }
+      // 同组形态与双游走的分支：用确定性局面把「同组被锁」「双游走扣分」都走到
+      const others = warmPick(10)
+      if (multiPair.length === 2) {
+        const pool = others.filter((i) => GROUP[i] !== GROUP[multiPair[0]])
+        if (pool.length >= 4) {
+          topCandidates([multiPair[0]], 1, pool.concat(multiPair[1]), null, 8)
+          exactCompletions(pool.slice(0, 4), pool.slice(4).concat(multiPair[1]), null, null)
+          exactCompletions(pool.slice(0, 2), pool.slice(2).concat(multiPair), null, null)
+        }
+      }
+      if (plainRoamers.length >= 2 && flexRoamers.length && mids.length && others.length >= 4) {
+        const [r0, r1] = plainRoamers
+        const fx = flexRoamers[0]
+        evalLineup([r0, r1, mids[0], others[0], others[1]], 5, null) // 非体系双游走
+        evalLineup([r0, fx, mids[0], others[0], others[1]], 5, null) // 体系双辅
+        evalLineup([r0, fx, others[0], others[1]], 4, null) // 带豁免游走、还缺正印中单
+        topCandidates([r0, others[0]], 2, [r1, fx, mids[0], others[1], others[2]], null, 8)
       }
     } catch {
       // 预热只是性能优化，失败不影响决策

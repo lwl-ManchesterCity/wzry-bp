@@ -68,7 +68,7 @@ const STATUS_LABEL = {
 }
 
 function damageCheck(structure) {
-  const mix = structure.damageMix || {}
+  const mix = structure.carryDamageMix || structure.damageMix || {}
   const entries = Object.entries(mix).filter(([, count]) => count > 0)
   const top = entries.sort((a, b) => b[1] - a[1])[0]
   const types = entries.length
@@ -76,7 +76,7 @@ function damageCheck(structure) {
   const ok = types >= 2 && (top?.[1] ?? 0) <= DAMAGE_MAX_SAME_TYPE
   return {
     ok,
-    detail: `伤害分布 ${label || '—'}${ok ? '' : '（类型单一，对手防装可针对性堆叠）'}`,
+    detail: `输出伤害分布 ${label || '—'}${ok ? '' : '（类型单一，对手防装可针对性堆叠）'}`,
   }
 }
 
@@ -147,10 +147,10 @@ export function judgeWinPaths(structure, opponent = null) {
     } else if (opp) {
       const oppParts = teamfightParts(opp)
       const oppPasses = countPass(oppParts)
-      if (oppPasses - passes >= FRONT_BLOCK_MARGIN) {
-        status = 'blocked'
-        detail = `对方团战 ${oppPasses} 项成立、本方 ${passes} 项，正面对抗差 ${oppPasses - passes} 个环节`
-      } else if (oppPasses >= passes) {
+      if (oppPasses > passes) {
+        status = 'contested'
+        detail = `对方团战 ${oppPasses} 项多出本方（${passes} 项）${oppPasses - passes} 个环节，正面需靠先手或拉扯弥补`
+      } else if (oppPasses === passes) {
         status = 'contested'
         detail = `对方团战 ${oppPasses} 项与本方持平，比的是谁先手、谁少失误`
       }
@@ -180,12 +180,16 @@ export function judgeWinPaths(structure, opponent = null) {
         if (waveclear < SIEGE_WAVECLEAR_MIN) lacks.push(`清线 ${waveclear} 低于 ${SIEGE_WAVECLEAR_MIN}`)
         if (siege < SIEGE_PUSH_MIN) lacks.push(`推进 ${siege} 低于 ${SIEGE_PUSH_MIN}`)
         detail = `自身条件不足：${lacks.join('、')}`
-      } else if (opp && (opp.waveclear || 0) - siege >= WAVECLEAR_BLOCK_MARGIN) {
-        status = 'blocked'
-        detail = `对方清线 ${opp.waveclear} 高出本方推进 ${siege} 达 ${opp.waveclear - siege}，兵线清完就推不进去`
-      } else if (opp && (opp.waveclear || 0) >= siege) {
-        status = 'contested'
-        detail = `对方清线 ${opp.waveclear} 跟得上本方推进 ${siege}，拆塔要靠抓失误或龙兵推进`
+      } else if (opp) {
+        // 清线全池均值约 10、推进均值约 6，按各自偏移均值归一化后再对比推进压制力
+        const pushNet = (siege - 6) + (waveclear - 10) * 0.4 - ((opp.waveclear || 0) - 10) * 0.85
+        if (pushNet <= -2.5) {
+          status = 'blocked'
+          detail = `对方清线 ${opp.waveclear} 显著压制本方推进 ${siege}（清线 ${waveclear}），兵线清完难以进塔`
+        } else if (pushNet < 3.4) {
+          status = 'contested'
+          detail = `对方清线 ${opp.waveclear} 跟得上本方推进 ${siege}，拆塔要靠抓失误或龙兵推进`
+        }
       }
       paths.push({ key: 'siege', label: PATH_LABEL.siege, status, statusLabel: STATUS_LABEL[status], detail })
     }
@@ -214,8 +218,15 @@ export function judgeWinPaths(structure, opponent = null) {
         if (mobility < SPLIT_MOBILITY_MIN) lacks.push(`机动均值 ${mobility} 低于 ${SPLIT_MOBILITY_MIN}`)
         detail = `自身条件不足：${lacks.join('、')}`
       } else if (opp && ((opp.strongPeelCount || 0) >= 1 || opp.peelCount >= SPLIT_PEEL_BLOCK_COUNT)) {
-        status = 'blocked'
-        detail = `对方有 ${opp.protectors.join('、')} 保护，抓不死核心反被接住`
+        // 单抓与分带解耦：多点分带体系（>=3 名可绕后/单带且满足机动门槛）面对单个强保人时，
+        // 强抓核心受制但对手无法单靠 1 名保排封死多线带线与转线牵制，判为 contested 而非一刀切封死
+        if (splitters >= 3 && mobility >= SPLIT_MOBILITY_MIN && opp.peelCount < SPLIT_PEEL_BLOCK_COUNT) {
+          status = 'contested'
+          detail = `对方有 ${opp.protectors.join('、')} 保护核心，强抓核心受制，但仍可依托 ${splitters} 点分带与转线持续牵制`
+        } else {
+          status = 'blocked'
+          detail = `对方有 ${opp.protectors.join('、')} 保护，抓不死核心反被接住`
+        }
       } else if (opp && (opp.controlResist || 0) >= CONTROL_RESIST_BLOCK_MIN) {
         status = 'blocked'
         detail = `对方抗控合计 ${opp.controlResist}，切入会被控住反打`
@@ -346,21 +357,23 @@ export function metaUsagePolicy(closureGap = 0, sampleReady = true) {
  * 两侧对比。gap 用「通过环节数之差」而不是分数差——
  * 环节是硬条件，差两档就意味着少两个齿轮，不是手感问题。
  */
-export function compareComposition(blue, red) {
+export function compareComposition(blue, red, blueName = '蓝方', redName = '红方') {
   if (!blue || !red) return null
   const gap = blue.passed - red.passed
   const active = Math.abs(gap) >= 2
   const side = gap > 0 ? 'blue' : 'red'
+  const leadName = side === 'blue' ? blueName : redName
 
   // 路径对比独立于环节差：5 条环节全过但一条赢法都没有，仍然赢不了
   const pathGap = (blue.paths?.score ?? 0) - (red.paths?.score ?? 0)
   const pathSide = pathGap === 0 ? null : pathGap > 0 ? 'blue' : 'red'
+  const pathLeadName = pathSide === 'blue' ? blueName : redName
   const brief = (paths) => `${paths.open} 可执行、${paths.contested} 受制、${paths.blocked} 被封死`
   const pathText = !blue.paths || !red.paths
     ? null
     : pathGap === 0
-      ? `双方路径质量相当（蓝方 ${brief(blue.paths)}；红方 ${brief(red.paths)}）`
-      : `${pathSide === 'blue' ? '蓝方' : '红方'}路径更稳（蓝方 ${brief(blue.paths)}；红方 ${brief(red.paths)}）`
+      ? `双方路径质量相当（${blueName} ${brief(blue.paths)}；${redName} ${brief(red.paths)}）`
+      : `${pathLeadName}路径更稳（${blueName} ${brief(blue.paths)}；${redName} ${brief(red.paths)}）`
 
   return {
     blue,
@@ -373,8 +386,8 @@ export function compareComposition(blue, red) {
       active,
       side: active ? side : null,
       text: active
-        ? `体系差 ${Math.abs(gap)} 个环节，按体系优先原则，${side === 'blue' ? '蓝方' : '红方'}的线上领先不足以单独定胜负，整体倾向应跟随体系差`
-        : '体系完整度接近，胜负仍由线上、团战与推进的分段结论决定',
+        ? `体系完整度相差 ${Math.abs(gap)} 个环节（${leadName}结构更完整），最终胜负仍需结合机制克制、五轴对位与版本强度综合判断`
+        : '体系完整度接近，胜负主要由机制克制、线上对位与团战执行决定',
     },
   }
 }

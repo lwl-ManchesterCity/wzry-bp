@@ -25,44 +25,64 @@ import { createCoachRegistry } from '../coaches/registry.mjs'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const load = (name) => JSON.parse(readFileSync(path.join(root, 'src/data', name), 'utf8'))
 
-const heroes = load('heroes.json')
-const synergy = load('hero-synergy.json')
-const macro = load('hero-macro.json')
-const kplStats = load('kpl-stats.json')
-const metaTiers = load('meta-tiers.json')
-const counters = load('hero-counters.json')
-const heroMap = new Map(heroes.map((h) => [h.id, h]))
-const allHeroIds = heroes.map((h) => h.id)
+// 裁判私有只读数据（绝不与参赛教练共享对象引用，防止恶意教练篡改 heroMap/pickGroup 污染后续校验）
+const judgeHeroes = load('heroes.json')
+const judgeSynergy = load('hero-synergy.json')
+const judgeMacro = load('hero-macro.json')
+const judgeKplStats = load('kpl-stats.json')
+const judgeMetaTiers = load('meta-tiers.json')
+const judgeCounters = load('hero-counters.json')
+const judgeHeroMap = new Map(judgeHeroes.map((h) => [h.id, Object.freeze({ ...h, laneIds: Object.freeze([...(h.laneIds || [])]) })]))
+const allHeroIds = Object.freeze(judgeHeroes.map((h) => h.id))
 
-const synergyEngine = createSynergyEngine({ heroes, synergy, macro })
-const counterEngine = createCounterEngine({ counters, heroMap })
-const matchupModel = createMatchupModel({ heroes, synergy, macro, counterEngine })
-const metaModel = createMetaModel({ heroes, stats: kplStats, tiers: metaTiers })
-const chemistryEngine = createChemistryEngine({ heroMap, synergy, macro })
-const draftAdvisor = createDraftAdvisor({ heroes, heroMap, kplStats, synergyEngine, synergy, macro })
+const judgeSynergyEngine = createSynergyEngine({ heroes: judgeHeroes, synergy: judgeSynergy, macro: judgeMacro })
+const judgeCounterEngine = createCounterEngine({ counters: judgeCounters, heroMap: judgeHeroMap })
+const judgeMatchupModel = createMatchupModel({ heroes: judgeHeroes, synergy: judgeSynergy, macro: judgeMacro, counterEngine: judgeCounterEngine })
+const judgeMetaModel = createMetaModel({ heroes: judgeHeroes, stats: judgeKplStats, tiers: judgeMetaTiers })
+const judgeChemistryEngine = createChemistryEngine({ heroMap: judgeHeroMap, synergy: judgeSynergy, macro: judgeMacro })
+
+// 教练专用独立数据副本（与裁判引擎 100% 物理隔离）
+const coachHeroes = load('heroes.json')
+const coachSynergy = load('hero-synergy.json')
+const coachMacro = load('hero-macro.json')
+const coachKplStats = load('kpl-stats.json')
+const coachMetaTiers = load('meta-tiers.json')
+const coachCounters = load('hero-counters.json')
+const coachHeroMap = new Map(coachHeroes.map((h) => [h.id, h]))
+const coachSynergyEngine = createSynergyEngine({ heroes: coachHeroes, synergy: coachSynergy, macro: coachMacro })
+const coachCounterEngine = createCounterEngine({ counters: coachCounters, heroMap: coachHeroMap })
+const coachMetaModel = createMetaModel({ heroes: coachHeroes, stats: coachKplStats, tiers: coachMetaTiers })
+const coachDraftAdvisor = createDraftAdvisor({
+  heroes: coachHeroes,
+  heroMap: coachHeroMap,
+  kplStats: coachKplStats,
+  synergyEngine: coachSynergyEngine,
+  synergy: coachSynergy,
+  macro: coachMacro,
+})
 
 const registry = createCoachRegistry({
-  heroes,
-  heroMap,
-  kplStats,
-  metaTiers,
-  counters,
-  synergyEngine,
-  synergy,
-  macro,
-  draftAdvisor,
-  counterEngine,
-  metaModel,
+  heroes: coachHeroes,
+  heroMap: coachHeroMap,
+  kplStats: coachKplStats,
+  metaTiers: coachMetaTiers,
+  counters: coachCounters,
+  synergyEngine: coachSynergyEngine,
+  synergy: coachSynergy,
+  macro: coachMacro,
+  draftAdvisor: coachDraftAdvisor,
+  counterEngine: coachCounterEngine,
+  metaModel: coachMetaModel,
 })
 
 const judge = createLocalReviewEngine({
-  heroMap,
-  kplStats,
-  synergyEngine,
-  matchupModel,
-  metaModel,
-  counterEngine,
-  chemistryEngine,
+  heroMap: judgeHeroMap,
+  kplStats: judgeKplStats,
+  synergyEngine: judgeSynergyEngine,
+  matchupModel: judgeMatchupModel,
+  metaModel: judgeMetaModel,
+  counterEngine: judgeCounterEngine,
+  chemistryEngine: judgeChemistryEngine,
 })
 
 const KPL_STEPS = [
@@ -88,8 +108,9 @@ const rounds = Math.max(1, parseArg('rounds', 1))
 function playSeries(blueCoach, redCoach, seriesTag) {
   const settings = { mode: 'global', format, ruleset: 'kpl2026', opponent: 'ai-vs-ai', humanSide: 'blue' }
   const previousGames = []
-  const usedBlue = new Set()
-  const usedRed = new Set()
+  const usedBlueGroups = new Set()
+  const usedRedGroups = new Set()
+  const groupOf = (id) => judgeHeroMap.get(Number(id))?.pickGroup || `hero-${id}`
   let blueGames = 0
   let redGames = 0
   let draws = 0
@@ -102,31 +123,68 @@ function playSeries(blueCoach, redCoach, seriesTag) {
     const isPeak = format === 7 && g === 7
     const steps = isPeak ? PEAK_STEPS : KPL_STEPS
     const actions = []
-    const gameUsed = new Set()
+    const gameUsedIds = new Set()
+    const gamePickedGroups = new Set()
 
     for (let s = 0; s < steps.length; s += 1) {
       const [side, type] = steps[s]
       const coach = side === 'blue' ? blueCoach : redCoach
-      const locked = !isPeak && type === 'pick' ? (side === 'blue' ? usedBlue : usedRed) : new Set()
-      const available = allHeroIds.filter((id) => (isPeak ? !actions.some((a) => a.side === side && a.heroId === id) : !gameUsed.has(id)) && !locked.has(id))
+      const lockedGroups = !isPeak && type === 'pick' ? (side === 'blue' ? usedBlueGroups : usedRedGroups) : new Set()
+      const myPeakGroups = isPeak
+        ? new Set(actions.filter((a) => a.side === side).map((a) => groupOf(a.heroId)))
+        : null
+      const available = allHeroIds.filter((id) => {
+        const grp = groupOf(id)
+        if (isPeak) return !myPeakGroups.has(grp)
+        if (gameUsedIds.has(id)) return false
+        if (type === 'pick' && (gamePickedGroups.has(grp) || lockedGroups.has(grp))) return false
+        return true
+      })
 
-      // 巅峰对决盲选：看不到对手已选英雄
-      const visibleActions = isPeak ? actions.filter((a) => a.side === side) : actions
+      // 巅峰对决盲选：看不到对手已选英雄；同时传入深拷贝与私有合法集隔离，防止教练污染状态
+      const legalSet = new Set(available)
+      const visibleActions = (isPeak ? actions.filter((a) => a.side === side) : actions).map((a) => ({ ...a }))
+      const safePrevGames = previousGames.map((pg) => ({
+        ...pg,
+        actions: (pg.actions || []).map((a) => ({ ...a })),
+      }))
       const raw = coach.decide({
-        settings,
+        settings: { ...settings },
         currentGame: { number: g, isPeak, actions: visibleActions },
-        previousGames,
-        available,
+        previousGames: safePrevGames,
+        available: [...available],
         side,
         type,
         seed: `${seriesTag}-${side}-g${g}`,
         seriesIndex: side === 'blue' ? 0 : 2,
       })
-      const dec = normalizeCoachDecision(raw, new Set(available), heroMap)
+      const dec = normalizeCoachDecision(raw, legalSet, judgeHeroMap)
       const heroId = dec?.heroId ?? available[0]
       actions.push({ side, type, heroId })
-      if (!isPeak) gameUsed.add(heroId)
-      if (!isPeak && type === 'pick') (side === 'blue' ? usedBlue : usedRed).add(heroId)
+      if (!isPeak) {
+        gameUsedIds.add(heroId)
+        if (type === 'pick') {
+          gamePickedGroups.add(groupOf(heroId))
+          ;(side === 'blue' ? usedBlueGroups : usedRedGroups).add(groupOf(heroId))
+        }
+      }
+    }
+
+    // 赛后独立合法性回放校验（完全基于裁判私有 judgeHeroMap，确保任何违规阵容无法进入评分）
+    const checkBlue = new Set()
+    const checkRed = new Set()
+    const checkGameGroups = new Set()
+    for (const act of actions) {
+      if (act.type !== 'pick') continue
+      const grp = groupOf(act.heroId)
+      if (isPeak) {
+        const own = act.side === 'blue' ? checkBlue : checkRed
+        if (own.has(grp)) throw new Error(`巅峰对决违规：${act.side} 队内重复选择同组英雄 ${act.heroId}`)
+        own.add(grp)
+      } else {
+        if (checkGameGroups.has(grp)) throw new Error(`普通局违规：同局重复选择同组英雄 ${act.heroId}`)
+        checkGameGroups.add(grp)
+      }
     }
 
     const currentGame = { number: g, isPeak, actions }

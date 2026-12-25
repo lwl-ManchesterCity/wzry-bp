@@ -3,6 +3,7 @@
  * 用五位掩码保留摇摆分路，分路截取候选后枚举整队，比较双方失去某英雄
  * 后的最佳替代阵容。选人兼顾抢夺与补强，禁人看对手损失和己方代价。
  * 系列赛按同路剩余强牌调节留牌成本，巅峰对决只优化自己的五人组合。
+ * v7.0 以版本梯度为主，按职业组互斥搜索，双游走必须有主路中单和摇摆点。
  * 只读取本地英雄数据，不调用裁判、推荐服务或外部依赖。
  */
 
@@ -27,20 +28,35 @@ function makeCard(ctx, hero) {
   const tier = ctx.metaTiers?.heroes?.[id]?.tier
   const power = ctx.metaTiers?.tierScores?.[tier] ?? TIER[tier] ?? 58
   const { games = 0, winRate } = ctx.kplStats?.heroes?.[id] || {}
-  // 用 24 场、50% 胜率的先验平滑小样本，出场量的收益逐渐递减。
-  const pro = (winRate == null ? 0 : (winRate - 50) * games / (games + 24) * 0.45)
-    + Math.log1p(games) * 0.95
-  const base = (power - 65) * 0.36 + pro + 0.35 * (pressure + mobility + resist + burst)
+  // 场次仅作样本门槛。胜率按百分数计，修正上限小于半档 T0 / T0.5 的分差。
+  const pro = games >= 40 && Number.isFinite(winRate)
+    ? Math.max(-1.25, Math.min(1.25, (winRate - 50) * 0.1)) : 0
+  const base = (power - 65) * 0.42 + pro + 0.35 * (pressure + mobility + resist + burst)
+  const roam = lanes[0] === 4
   const carry = classId === 5 || phase === 'late' || (classId === 4 && phase !== 'early')
     || (dps >= 2 && mobility >= 3 && front < 2)
   return {
     id, name: name || String(id), lanes, tier, base, premium: power >= 82,
+    group: hero.pickGroup || id, roam, mid: lanes[0] === 2,
+    // 先核对主路。少司缘若与规则编号不一致，只有数据明确列出中路才放行。
+    flexRoam: roam && (id === 191 || id === 118 || id === 582 || (name === '少司缘' && lanes.includes(2))),
     front, engage, peel, poke, burst, sustain, control, dps, aoe, wave, siege, flank, pressure,
     magic: +(damage === 'magic'), phys: +(damage === 'phys'), late: +(phase === 'late'),
     ranged: +(poke >= 2 || classId === 5), farm: +carry,
     fragile: +(carry && front === 0 && mobility <= 1),
     beats: new Map(), combos: [],
   }
+}
+
+// 按原始主路判断，避免将走对抗路的第二名游走当成普通战边。
+function supportConflict(team) {
+  let count = 0, mid = false, flex = false
+  for (const h of team) {
+    if (h.roam) count++
+    if (h.mid) mid = true
+    if (h.flexRoam) flex = true
+  }
+  return count > 2 || (count === 2 && !(mid && flex))
 }
 
 // 每种已占分路集合只保留副路代价最小的排布。已撞路的局面也保留最大匹配。
@@ -145,6 +161,7 @@ function record(result, slots, score, fixed) {
 function project(team, rivals, pool, future, blind = false) {
   const fixed = new Set(team.map(h => h.id))
   const present = new Set(fixed)
+  const groups = new Set(team.map(h => h.group))
   const depth = Array(5).fill(0)
   for (const h of pool.values()) if (h.premium && h.lanes.length) depth[h.lanes[0]]++
   const enemy = { dive: 0, range: 0, tanks: 0 }
@@ -160,6 +177,8 @@ function project(team, rivals, pool, future, blind = false) {
   for (const h of pool.values()) {
     if (fixed.has(h.id)) continue
     const info = options(h, fixed, rivals, pool, future, depth)
+    // 现手不能依赖尚未拿到的中单。整队推演则允许先拿中单，再补体系游走。
+    info.overlap = h.roam && supportConflict([...team, h])
     info.lane = h.lanes.find(lane => vacant & (1 << lane))
     result.candidates.set(h.id, info)
     h.lanes.forEach((lane, index) => {
@@ -168,6 +187,8 @@ function project(team, rivals, pool, future, blind = false) {
       lists[lane].push({ h, value, priority: value + info.potential })
     })
   }
+  // 外部若传入已撞组的阵容，仍可比较单卡，但不将其计为合法整队。
+  if (groups.size !== team.length) return result
   // 盲选不必推演对手，可扩大搜索范围。只剩两路空缺时遍历所有搭配。
   const width = [0, Infinity, Infinity, 10, blind ? 9 : 7, blind ? 8 : 5][5 - team.length]
   for (const list of lists) {
@@ -180,11 +201,12 @@ function project(team, rivals, pool, future, blind = false) {
     function search(lane, score) {
       while (lane < 5 && slots[lane]) lane++
       if (lane === 5) {
+        if (supportConflict(slots)) return
         record(result, slots, score + structure(slots, enemy, reserve), fixed)
         return
       }
       for (const { h, value } of lists[lane]) {
-        if (present.has(h.id)) continue
+        if (groups.has(h.group)) continue
         // 已锁定队友的联动已计入单卡分。新搭档在最后一人入队时只加一次。
         let bonus = 0
         for (const combo of h.combos) {
@@ -193,7 +215,9 @@ function project(team, rivals, pool, future, blind = false) {
         }
         slots[lane] = h
         present.add(h.id)
+        groups.add(h.group)
         search(lane + 1, score + value + bonus)
+        groups.delete(h.group)
         present.delete(h.id)
         slots[lane] = null
       }
@@ -266,7 +290,7 @@ export function createCoach(context) {
   for (const h of context.heroes || context.heroMap?.values() || []) cards.set(h.id, makeCard(context, h))
   for (const combo of context.synergy?.combos || []) {
     const ids = [...new Set(combo.ids.map(Number))]
-    if (ids.length < 2) continue
+    if (ids.length < 2 || new Set(ids.map(id => cards.get(id)?.group ?? id)).size !== ids.length) continue
     const link = { ids, name: combo.name, value: combo.tier === 'strong' ? 11 : 5 }
     for (const id of ids) cards.get(id)?.combos.push(link)
   }
@@ -296,18 +320,22 @@ export function createCoach(context) {
     const end = settings.format === 7 ? 6 : settings.format || 1
     const future = global ? positive(end - (game.number || 1)) : 0
     const mine = [], theirs = [], used = new Set()
-    const ownUsed = new Set(), oppUsed = new Set()
+    const picked = new Set(), ownUsed = new Set(), oppUsed = new Set()
+    const groupOf = id => cards.get(id)?.group ?? id
     for (const a of game.actions || []) {
       if (blind && a.side !== side) continue
       used.add(a.heroId)
       if (a.type === 'pick' && cards.has(a.heroId)) {
-        (a.side === side ? mine : theirs).push(cards.get(a.heroId))
+        const team = a.side === side ? mine : theirs
+        team.push(cards.get(a.heroId))
+        picked.add(groupOf(a.heroId))
       }
     }
     if (global) {
       for (const prev of previousGames) {
+        if (prev.isPeak) continue
         for (const a of prev.actions || []) {
-          if (a.type === 'pick') (a.side === side ? ownUsed : oppUsed).add(a.heroId)
+          if (a.type === 'pick') (a.side === side ? ownUsed : oppUsed).add(groupOf(a.heroId))
         }
       }
     }
@@ -315,34 +343,40 @@ export function createCoach(context) {
     for (const id of available) {
       legal.set(id, cards.get(id) || makeCard(context, context.heroMap?.get(id) || { id }))
     }
-    const ownPool = new Map(legal), oppPool = new Map(legal)
-    for (const id of ownUsed) {
-      ownPool.delete(id)
-      // 选人回合的 available 已扣除我方历史用牌，对方可能仍能拿。
-      if (!ban && !used.has(id) && cards.has(id)) oppPool.set(id, cards.get(id))
+    // 当局选人锁组，禁用只锁单个 ID。历史用组只锁对应一方，盲选不继承。
+    const ownPool = new Map(), oppPool = new Map()
+    for (const [id, h] of legal) {
+      if (used.has(id) || picked.has(h.group)) continue
+      if (!ownUsed.has(h.group)) ownPool.set(id, h)
+      if (!oppUsed.has(h.group)) oppPool.set(id, h)
     }
-    for (const id of oppUsed) oppPool.delete(id)
+    // 选人时 available 会隐藏我方历史用过的整组，推演对手时补回其可用形态。
+    if (!ban && ownUsed.size) {
+      for (const [id, h] of cards) {
+        if (ownUsed.has(h.group) && !oppUsed.has(h.group)
+          && !picked.has(h.group) && !used.has(id)) oppPool.set(id, h)
+      }
+    }
     const ours = project(mine, theirs, ownPool, future, blind)
     const enemy = blind ? null : project(theirs, mine, oppPool, future)
     const firstBan = ban && theirs.length < 3
     const firstPick = firstBan ? side === 'blue' : side === 'red'
     const seed = [state.seed, state.seriesIndex, game.number, side, state.type, mine.length, theirs.length].join('/')
     const rows = []
-    for (const hero of legal.values()) {
+    // 禁人只从对手能选的池子取，绝不把已锁组的其他形态列为禁用目标。
+    for (const hero of (ban ? oppPool : ownPool).values()) {
       const own = evaluate(ours, hero.id)
       const opp = evaluate(enemy, hero.id)
-      if (!own && !opp) continue
+      if (ban ? !opp : !own) continue
       let score
       if (ban) {
         // 蓝方首轮、红方二轮拥有下一抢，优先保住自己的不可替代牌。
         const cost = (own?.loss || 0) * (firstPick ? 1.6 : 0.55)
           + (own?.priority || 0) * (firstPick ? 0.48 : 0.12)
-        const threat = opp ? opp.priority + 0.48 * opp.info.score + opp.loss
-          + 3 * opp.info.attacks.length + 2 * opp.info.links.length : 0
-        score = threat - cost - (!opp ? 500 : !opp.fits ? 250 : 0)
+        const threat = opp.priority + 0.48 * opp.info.score + opp.loss
+          + 3 * opp.info.attacks.length + 2 * opp.info.links.length
+        score = threat - cost - (opp.fits ? 0 : 250)
         if (own?.loss === 40) score -= 600
-      } else if (!own) {
-        score = -1000
       } else {
         const contested = blind ? 0 : (opp?.priority || 0) * (theirs.length >= 4 ? 0.18 : 0.48)
         const urgency = blind || mine.length === 4 ? 0 : 0.36 * own.info.score + 0.8 * own.loss
@@ -354,13 +388,16 @@ export function createCoach(context) {
       }
       rows.push({ hero, own, opp, score, tie: tie(seed, hero.id) })
     }
-    rows.sort((a, b) => b.score - a.score || b.tie - a.tie || a.hero.id - b.hero.id)
+    // 即使极小英雄池拼不出整队，也优先避开非体系双游走。
+    const clean = ban ? rows : rows.filter(row => !row.own.info.overlap)
+    const ranked = clean.length ? clean : rows
+    ranked.sort((a, b) => b.score - a.score || b.tie - a.tie || a.hero.id - b.hero.id)
     if (!rows.length) return {
       heroId: available[0], heroName: legal.get(available[0]).name,
       reason: '当前可用名单与历史记录冲突，按本手提供的合法名单落子。', shortlist: [],
     }
-    const top = rows.slice(0, 5).map(row => describe(row, ban, blind))
-    const { hero, opp } = rows[0]
+    const top = ranked.slice(0, 5).map(row => describe(row, ban, blind))
+    const { hero, opp } = ranked[0]
     const style = blind
       ? { key: 'blind', label: '巅峰盲选', summary: '以五路完整、强联动和团战容错决定整队。' }
       : ban

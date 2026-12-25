@@ -1,21 +1,22 @@
 /**
- * Gemini 战术主教练（KPL 2026 全局 BP 博弈引擎）
+ * Gemini 战术主教练（KPL 2026 全局 BP 博弈引擎 · v7.0 对齐版）
  *
  * 【核心 BP 执教哲学】
- * 1. 结构闭环优先：严格保证五路无撞路（精确二分图回溯分配，充分释放多路摇摆位价值），
- *    同时守住 KPL 阵容底线——前排承伤（front >= 6）、稳定开团（engage >= 3）、
- *    脆皮保排（peel >= 2）、混伤结构、控制链与清线推塔宏观能力。
+ * 1. 版本梯度为锚 + 结构闭环优先：单卡强度以 context.metaTiers 为核心基准（KPL 数据仅做大样本
+ *    胜率轻量微调，避免旧赛场场次偏差低估新版本 T0/T0.5）；严格保证五路无撞路（精确二分图回溯
+ *    分配并尊重同组英雄 pickGroup 互斥），规避非体系双游走重叠，守住前排承伤（front >= 6）、
+ *    稳定开团（engage >= 3）、脆皮保排（peel >= 2）、混伤结构、控制链与清线推塔底线。
  * 2. 经济与手长化学反应：按吃钱权重区分大核 / 半核 / 工具人蓝领，杜绝四核抢经济与零核缺伤害；
  *    避免全短手近战被风筝，并根据对手手长与突进特征动态补齐反手保排或强开切入。
  * 3. 前瞻推演而非短视贪心：选人阶段对候选进行 5 人完备阵容前瞻推演（Completion Rollout），
- *    提前规避“前期贪单卡导致后两手无前排/无开团/掉梯度”的死局；先手偏爱摇摆与低克制风险，
- *    后手果断亮出高爆发/机制克制绝活。
+ *    推演过程严格遵守 pickGroup 互斥与双游走约束，提前规避前期贪单卡导致后两手阵容断层的死局；
+ *    先手偏爱摇摆与低克制风险，后手果断亮出高爆发/机制克制绝活。
  * 4. 分段手术刀禁人：一阶段红方重点封锁版本 T0 先手王牌、蓝方保留博弈交换空间；
  *    二阶段精确计算对手所有合法空缺分路，实施“卡池断层打击 + 拆强协同 + 护我方已选核心”三重封锁，
- *    并避免误伤己方薄弱空位或浪费 Ban 位在全局对手已用英雄上。
+ *    自动过滤对手已选 pickGroup 同组其他形态与全局已用英雄，绝不浪费 Ban 位，并避免误伤己方空位。
  * 5. 全局 BP 资源调度与巅峰对决：BO3/BO5/BO7 前期合理分配稀缺 T0/T0.5 王牌（保证当场战力的同时
- *    为决胜局留牌）；BO7 巅峰对决（盲选无 Ban）启用确定性束搜索（Beam Search），直接构建五路闭环、
- *    多强协同、高容错抗控的终极冠军体系。
+ *    为决胜局留牌）；BO7 巅峰对决（盲选无 Ban）启用确定性束搜索（Beam Search），在满足五路完备、
+ *    pickGroup 互斥与无非体系双游走前提下，直接构建多强协同、高容错抗控的终极冠军体系。
  */
 
 const LANES = [1, 2, 3, 4, 5]
@@ -26,6 +27,9 @@ const LANE_NAMES = {
   4: '发育路',
   5: '游走',
 }
+
+/** 允许在已有正经中单前提下构成体系双游走的中辅摇摆位：大乔 191 / 孙膑 118 / 少司缘 577 */
+const MID_FLEX_SUPPORT_IDS = new Set([191, 118, 577])
 
 const TIER_RANK = {
   T0: 5,
@@ -137,22 +141,21 @@ function buildIndex(context) {
       kplWinRate = rawWr > 1 ? rawWr / 100 : rawWr
     }
 
-    // 经验贝叶斯平滑后的 KPL 职业赛场强度修正
+    // v7.0 强度基准：以 context.metaTiers 为核心，去掉 KPL 登场场次热度重加权；
+    // 仅对大样本（games >= 8）KPL 胜率做轻量经验贝叶斯微调（严格限制在 ±2.5 分内）
     let kplBonus = 0
-    if (kplGames > 0) {
-      const pickBonus = Math.min(6.8, Math.log1p(kplGames) * 1.95)
-      let wrBonus = 0
-      if (kplWinRate !== null) {
-        const smoothedWr = (kplGames * kplWinRate + 6 * 0.5) / (kplGames + 6)
-        wrBonus = clamp((smoothedWr - 0.5) * 26, -4.5, 5.5)
-      }
-      kplBonus = pickBonus + wrBonus
+    if (kplGames >= 8 && kplWinRate !== null) {
+      const smoothedWr = (kplGames * kplWinRate + 15 * 0.5) / (kplGames + 15)
+      kplBonus = clamp((smoothedWr - 0.5) * 16, -2.5, 2.5)
     }
 
     const traitBudget =
-      (front + engage + peel + poke + burst + sustain + mobility + control) * 0.14 +
-      (dps + aoe + waveclear + siege + flank + lanePressure + controlResist) * 0.14
+      (front + engage + peel + poke + burst + sustain + mobility + control) * 0.08 +
+      (dps + aoe + waveclear + siege + flank + lanePressure + controlResist) * 0.08
     const basePower = tierScore + kplBonus + traitBudget
+
+    const pickGroup =
+      typeof h.pickGroup === 'string' && h.pickGroup.trim() ? h.pickGroup.trim() : null
 
     // 经济定位分类：utility（蓝领/工具人） / semi（半核） / carry（高吃钱大核）
     let econRole = 'semi'
@@ -193,6 +196,7 @@ function buildIndex(context) {
       laneSet: new Set(laneIds),
       primaryLane,
       flexCount: laneIds.length,
+      pickGroup,
       front,
       engage,
       peel,
@@ -251,24 +255,43 @@ function buildIndex(context) {
     }
   }
 
-  // 建立克制索引
+  // 建立克制索引（兼容 { by: heroId | heroId[], against: heroId[] } 与 { counters, targets } 两种结构）
   for (const rule of counterRules) {
-    if (!rule || !Array.isArray(rule.counters) || !Array.isArray(rule.targets)) continue
+    if (!rule) continue
+    const rawCounters = Array.isArray(rule.counters)
+      ? rule.counters
+      : rule.by != null
+        ? Array.isArray(rule.by)
+          ? rule.by
+          : [rule.by]
+        : []
+    const rawTargets = Array.isArray(rule.targets)
+      ? rule.targets
+      : rule.against != null
+        ? Array.isArray(rule.against)
+          ? rule.against
+          : [rule.against]
+        : []
+
+    const counters = rawCounters.map(Number).filter((n) => !Number.isNaN(n))
+    const targets = rawTargets.map(Number).filter((n) => !Number.isNaN(n))
+    if (counters.length === 0 || targets.length === 0) continue
+
     const entry = {
       id: rule.id || '',
-      tag: rule.tag || '机制克制',
+      tag: rule.tag || rule.reason || '机制克制',
       tier: rule.tier === 'hard' ? 'hard' : 'soft',
-      counters: rule.counters,
-      targets: rule.targets,
-      counterSet: new Set(rule.counters),
-      targetSet: new Set(rule.targets),
+      counters,
+      targets,
+      counterSet: new Set(counters),
+      targetSet: new Set(targets),
       reason: rule.reason || rule.tag || '机制克制',
     }
-    for (const cid of rule.counters) {
+    for (const cid of counters) {
       const p = profiles.get(cid)
       if (p) p.countersGiven.push(entry)
     }
-    for (const tid of rule.targets) {
+    for (const tid of targets) {
       const p = profiles.get(tid)
       if (p) p.counteredBy.push(entry)
     }
@@ -498,6 +521,18 @@ function analyzeDraftState(draftState, index) {
   const myLaneInfo = solveLaneAssignment(myPicks, index.profiles)
   const enemyLaneInfo = solveLaneAssignment(enemyPicks, index.profiles)
 
+  // 提取双方本局已锁定的同组互斥标记（如 pickGroup: 'yuanliu'）
+  const myPickGroups = new Set()
+  for (const hid of myPicks) {
+    const g = index.profiles.get(hid)?.pickGroup
+    if (g) myPickGroups.add(g)
+  }
+  const enemyPickGroups = new Set()
+  for (const hid of enemyPicks) {
+    const g = index.profiles.get(hid)?.pickGroup
+    if (g) enemyPickGroups.add(g)
+  }
+
   // 统计各分路己方剩余的高梯度（T0/T0.5）数量，用于全局留牌预算
   const myHighTierByLane = new Map(LANES.map((l) => [l, 0]))
   for (const hid of available) {
@@ -531,6 +566,8 @@ function analyzeDraftState(draftState, index) {
     gamesRemainingAfterThis,
     myLaneInfo,
     enemyLaneInfo,
+    myPickGroups,
+    enemyPickGroups,
     myHighTierByLane,
   }
 }
@@ -642,6 +679,12 @@ function evaluateComp(teamIds, enemyIds, stateInfo, index, opts = {}) {
   let squishyCarryCount = 0
   let highTierCount = 0
 
+  let primarySupportCount = 0
+  let primaryMidCount = 0
+  let hasMidFlexSupport = false
+  const teamGroups = new Set()
+  let pickGroupCollisions = 0
+
   for (const hid of teamIds) {
     const p = profiles.get(hid)
     if (!p) continue
@@ -682,6 +725,18 @@ function evaluateComp(teamIds, enemyIds, stateInfo, index, opts = {}) {
     if (p.isShortMelee) shortMeleeCount++
     if (p.isSquishyCarry) squishyCarryCount++
     if (p.tierRank >= 4) highTierCount++
+
+    if (p.primaryLane === 5) {
+      primarySupportCount++
+      if (MID_FLEX_SUPPORT_IDS.has(hid)) hasMidFlexSupport = true
+    } else if (p.primaryLane === 3) {
+      primaryMidCount++
+    }
+
+    if (p.pickGroup) {
+      if (teamGroups.has(p.pickGroup)) pickGroupCollisions++
+      else teamGroups.add(p.pickGroup)
+    }
   }
 
   // 汇总敌方可见特征
@@ -713,8 +768,20 @@ function evaluateComp(teamIds, enemyIds, stateInfo, index, opts = {}) {
     if (ep.phase === 'early') eEarly++
   }
 
-  // --- A. 五路完整与摇摆 ---
-  let laneScore = -laneInfo.collisions * 42 - laneInfo.flexUsed * 1.15
+  // --- A. 五路完整、摇摆、同组互斥与双游走规避 ---
+  let laneScore =
+    -laneInfo.collisions * 42 - laneInfo.flexUsed * 1.15 - pickGroupCollisions * 80
+
+  // v7.0 规避非体系双游走：除非队内已有正经中单（primaryLane === 3）且包含可摇摆中路的游走
+  // （大乔 191 / 孙膑 118 / 少司缘 577），否则重罚选出第二名主路游走
+  if (primarySupportCount >= 2) {
+    const isValidSystemDoubleSupport =
+      primarySupportCount === 2 && primaryMidCount >= 1 && hasMidFlexSupport
+    if (!isValidSystemDoubleSupport) {
+      laneScore -= 26 + (primarySupportCount - 2) * 20
+    }
+  }
+
   // 前两手选人（非巅峰）奖励多路摇摆，迷惑对手二段 Ban
   if (!stateInfo.isPeak && n <= 2 && !opts.isProjected) {
     for (const hid of teamIds) {
@@ -734,7 +801,7 @@ function evaluateComp(teamIds, enemyIds, stateInfo, index, opts = {}) {
   const frontTarget = 6 * scale
   if (frontSum >= frontTarget) {
     structScore += Math.min(7.5, (frontSum - frontTarget) * 1.1 + 3.5 * scale)
-    if (frontSum > 10) structScore -= (frontSum - 10) * 1.6
+    if (frontSum > 10) structScore -= (frontSum - 10) * 1.6 // 避免过度纯肉无输出
   } else {
     const gap = frontTarget - frontSum
     const urgency = n >= 4 ? 3.2 : n === 3 ? 2.1 : 1.1
@@ -743,7 +810,7 @@ function evaluateComp(teamIds, enemyIds, stateInfo, index, opts = {}) {
   if (n === 5 && frontSum < 6) {
     structScore -= (6 - frontSum) * 3.8
   } else if (remSlots > 0 && frontSum + remSlots * 3 < 6) {
-    structScore -= 12
+    structScore -= 12 // 剩余位置已无法补足前排的硬警报
   }
 
   // C2. 主动开团（目标 >= 3，且至少有一名强开手）
@@ -801,22 +868,13 @@ function evaluateComp(teamIds, enemyIds, stateInfo, index, opts = {}) {
   let macroScore = 0
   if (n >= 3) {
     const dpsTarget = 4 * scale
-    macroScore +=
-      dpsSum >= dpsTarget
-        ? Math.min(3.5, 1.5 + (dpsSum - dpsTarget) * 0.5)
-        : -(dpsTarget - dpsSum) * (n === 5 ? 2.6 : 1.1)
+    macroScore += dpsSum >= dpsTarget ? Math.min(3.5, 1.5 + (dpsSum - dpsTarget) * 0.5) : -(dpsTarget - dpsSum) * (n === 5 ? 2.6 : 1.1)
 
     const wcTarget = 5 * scale
-    macroScore +=
-      waveclearSum >= wcTarget
-        ? Math.min(3.2, 1.2 + (waveclearSum - wcTarget) * 0.4)
-        : -(wcTarget - waveclearSum) * (n === 5 ? 2.2 : 0.9)
+    macroScore += waveclearSum >= wcTarget ? Math.min(3.2, 1.2 + (waveclearSum - wcTarget) * 0.4) : -(wcTarget - waveclearSum) * (n === 5 ? 2.2 : 0.9)
 
     const siegeTarget = 3 * scale
-    macroScore +=
-      siegeSum >= siegeTarget
-        ? Math.min(2.6, 1.0 + (siegeSum - siegeTarget) * 0.45)
-        : -(siegeTarget - siegeSum) * (n === 5 ? 1.8 : 0.7)
+    macroScore += siegeSum >= siegeTarget ? Math.min(2.6, 1.0 + (siegeSum - siegeTarget) * 0.45) : -(siegeTarget - siegeSum) * (n === 5 ? 1.8 : 0.7)
 
     macroScore += Math.min(2.5, aoeSum * 0.32)
     macroScore += Math.min(2.2, sustainSum * 0.28)
@@ -827,19 +885,19 @@ function evaluateComp(teamIds, enemyIds, stateInfo, index, opts = {}) {
   let chemScore = 0
   // E1. 经济曲线
   if (carryCount >= 4) {
-    chemScore -= (carryCount - 3) * 9.5
+    chemScore -= (carryCount - 3) * 9.5 // 严惩四核/五核抢经济
   } else if (n === 5) {
     if (carryCount === 0) {
-      chemScore -= 11.0
+      chemScore -= 11.0 // 缺核心输出
     } else if (carryCount >= 2 && carryCount <= 3 && utilityCount >= 1) {
       chemScore += 3.8 + (utilityCount >= 2 ? 1.2 : 0)
     } else if (carryCount === 1 && semiCount >= 2 && utilityCount >= 2) {
-      chemScore += 3.0
+      chemScore += 3.0 // 经典四保一/单核双半核体系
     }
     if (econWeightSum > 8) chemScore -= (econWeightSum - 8) * 3.0
     if (econWeightSum < 3) chemScore -= (3 - econWeightSum) * 2.5
   } else if (n >= 3 && carryCount >= 3 && utilityCount === 0) {
-    chemScore -= 3.2
+    chemScore -= 3.2 // 提前预警经济过载
   }
 
   // E2. 手长与防风筝结构
@@ -856,11 +914,11 @@ function evaluateComp(teamIds, enemyIds, stateInfo, index, opts = {}) {
   // E3. 节奏发力期协同
   if (n === 5) {
     if (earlyCount >= 3 && lanePressureSum >= 5 && siegeSum >= 3) {
-      chemScore += 2.4
+      chemScore += 2.4 // 强前期滚雪球闭环
     } else if (lateCount >= 3 && waveclearSum >= 6 && peelSum >= 3) {
-      chemScore += 2.2
+      chemScore += 2.2 // 稳健后期大核闭环
     } else if (lateCount >= 3 && (waveclearSum < 4 || peelSum < 2)) {
-      chemScore -= 4.2 + (eEarly >= 2 ? 3.0 : 0)
+      chemScore -= 4.2 + (eEarly >= 2 ? 3.0 : 0) // 后期拖不动被平推风险
     }
   }
 
@@ -877,9 +935,11 @@ function evaluateComp(teamIds, enemyIds, stateInfo, index, opts = {}) {
     for (const c of p.combos) {
       if (seenCombos.has(c)) continue
       seenCombos.add(c)
+      let inTeam = 0
       const missing = []
       for (const cid of c.ids) {
-        if (!teamSet.has(cid)) missing.push(cid)
+        if (teamSet.has(cid)) inTeam++
+        else missing.push(cid)
       }
 
       if (missing.length === 0) {
@@ -892,10 +952,13 @@ function evaluateComp(teamIds, enemyIds, stateInfo, index, opts = {}) {
           comboScore += condDone === 1 ? 6.0 : 3.8
         }
       } else if (n < 5 && !opts.isProjected && missing.length <= 5 - n) {
+        // 尚在选人中：若缺口英雄仍在 available、不与己方已选 pickGroup 冲突且能落入我方空缺分路，给予体系铺垫加分
         const allReachable = missing.every((mid) => {
           if (!stateInfo.availableSet.has(mid)) return false
           const mp = profiles.get(mid)
-          return mp && mp.laneIds.some((l) => (laneInfo.openWeights.get(l) || 0) > 0)
+          if (!mp) return false
+          if (mp.pickGroup && teamGroups.has(mp.pickGroup)) return false
+          return mp.laneIds.some((l) => (laneInfo.openWeights.get(l) || 0) > 0)
         })
         if (allReachable) {
           comboScore += c.tier === 'strong' ? 2.6 : 1.2
@@ -917,6 +980,7 @@ function evaluateComp(teamIds, enemyIds, stateInfo, index, opts = {}) {
       const p = profiles.get(hid)
       if (!p) continue
 
+      // 我方克制敌方
       for (const r of p.countersGiven) {
         let hitTargets = 0
         for (const eid of enemyIds) {
@@ -931,6 +995,7 @@ function evaluateComp(teamIds, enemyIds, stateInfo, index, opts = {}) {
         }
       }
 
+      // 敌方克制我方
       for (const r of p.counteredBy) {
         let hitCounters = 0
         for (const eid of enemyIds) {
@@ -948,12 +1013,10 @@ function evaluateComp(teamIds, enemyIds, stateInfo, index, opts = {}) {
 
     // 宏观对位修正（针对对手已暴露的打法特征）
     if (eControl >= 4) counterScore += Math.min(3.5, controlResistSum * 0.85)
-    if (eFront + eSustain >= 7) counterScore += Math.min(3.8, dpsSum * 0.45 + trueOrMixedCount * 1.4)
-    if (ePoke >= 4) counterScore += Math.min(3.5, engageSum * 0.45 + sustainSum * 0.45 + flankSum * 0.4)
-    if (eShortMelee >= 2 && eRanged <= 1) {
-      counterScore += Math.min(3.2, pokeSum * 0.45 + peelSum * 0.4 + controlSum * 0.25)
-    }
-    if (eBurst + eFlank >= 6) counterScore += Math.min(3.5, peelSum * 0.65 + frontSum * 0.3)
+    if (eFront + eSustain >= 7) counterScore += Math.min(3.8, (dpsSum * 0.45 + trueOrMixedCount * 1.4))
+    if (ePoke >= 4) counterScore += Math.min(3.5, (engageSum * 0.45 + sustainSum * 0.45 + flankSum * 0.4))
+    if (eShortMelee >= 2 && eRanged <= 1) counterScore += Math.min(3.2, (pokeSum * 0.45 + peelSum * 0.4 + controlSum * 0.25))
+    if (eBurst + eFlank >= 6) counterScore += Math.min(3.5, (peelSum * 0.65 + frontSum * 0.3))
   }
 
   // 巅峰对决盲选容错加分：高抗控与低硬克制弱点（不怕盲撞天敌）
@@ -970,12 +1033,13 @@ function evaluateComp(teamIds, enemyIds, stateInfo, index, opts = {}) {
     counterScore -= Math.min(4.5, blindRisk)
   }
 
-  // 先手暴露风险：若敌方仍有空位且硬克制我方候选的英雄仍在池中，一二楼提前亮易被克制绝活需扣分
+  // 先手暴露风险：若敌方仍有空位且强硬克制我方候选的英雄仍在池中，一二楼提前亮易被克制绝活需扣分
   if (!stateInfo.isPeak && enemyIds.length < 5 && !opts.isProjected) {
     const enemyRem = 5 - enemyIds.length
     const exposeWeight = enemyRem >= 3 ? 1.0 : enemyRem === 2 ? 0.65 : 0.35
     let exposePen = 0
     for (const hid of teamIds) {
+      // 只重点评估新加入的或核心脆皮英雄
       const p = profiles.get(hid)
       if (!p) continue
       let openHardCounters = 0
@@ -985,7 +1049,9 @@ function evaluateComp(teamIds, enemyIds, stateInfo, index, opts = {}) {
           if (stateInfo.availableSet.has(cid) && !enemySet.has(cid)) {
             if (stateInfo.enemyUsedConfidence >= 0.7 && stateInfo.enemyUsedSet.has(cid)) continue
             const cp = profiles.get(cid)
-            if (cp && cp.laneIds.some((l) => (stateInfo.enemyLaneInfo.openWeights.get(l) || 0) > 0)) {
+            if (!cp) continue
+            if (cp.pickGroup && stateInfo.enemyPickGroups.has(cp.pickGroup)) continue
+            if (cp.laneIds.some((l) => (stateInfo.enemyLaneInfo.openWeights.get(l) || 0) > 0)) {
               openHardCounters++
               break
             }
@@ -1002,10 +1068,12 @@ function evaluateComp(teamIds, enemyIds, stateInfo, index, opts = {}) {
   // --- H. 全局 BP 系列赛资源留牌调节 ---
   let globalScore = 0
   if (stateInfo.mode === 'global' && !stateInfo.isPeak && stateInfo.gamesRemainingAfterThis >= 2) {
+    // 保证每局拥有 1~2 张 T0/T0.5 奠基王牌，但前两局避免单局一口气打空 4~5 张 T0/T0.5
     if (highTierCount >= 3) {
       const reserveFactor = stateInfo.gamesRemainingAfterThis >= 4 ? 1.0 : 0.65
       globalScore -= (highTierCount - 2) * 2.6 * reserveFactor
     }
+    // 若某高梯度英雄所在分路己方剩余高梯度储备极少，且后面还有 >= 3 局，温和节流
     if (opts.candidateId != null) {
       const cp = profiles.get(opts.candidateId)
       if (cp && cp.tierRank >= 4) {
@@ -1087,6 +1155,10 @@ function computePickUrgency(heroId, stateInfo, index) {
   const p = index.profiles.get(heroId)
   if (!p) return 0
 
+  // 若敌方已锁定该英雄所属的 pickGroup，或全局 BP 中已用过此英雄，则敌方无法抢走，无需恐慌抢选
+  if (p.pickGroup && stateInfo.enemyPickGroups.has(p.pickGroup)) {
+    return 0
+  }
   if (stateInfo.enemyUsedConfidence >= 0.7 && stateInfo.enemyUsedSet.has(heroId)) {
     return 0
   }
@@ -1102,9 +1174,11 @@ function computePickUrgency(heroId, stateInfo, index) {
   if (enemyOpenFit <= 0) return 0
 
   let urgency = 0
+  // 版本稀缺王牌抢占
   if (p.tierRank === 5) urgency += 3.2 * enemyOpenFit
   else if (p.tierRank === 4) urgency += 1.6 * enemyOpenFit
 
+  // 拆对手强协同（以选代禁）
   const enemySet = new Set(stateInfo.enemyPicks)
   for (const c of p.combos) {
     if (c.ids.some((id) => id !== heroId && enemySet.has(id))) {
@@ -1113,6 +1187,7 @@ function computePickUrgency(heroId, stateInfo, index) {
     }
   }
 
+  // 分路池断层：该英雄是我方某空缺分路唯一的高梯度人选
   for (const l of p.laneIds) {
     if ((stateInfo.myLaneInfo.openWeights.get(l) || 0) <= 0) continue
     const topInLane = []
@@ -1139,7 +1214,13 @@ function computePickUrgency(heroId, stateInfo, index) {
 function projectBestCompletion(baseTeamIds, stateInfo, index, laneTopPool) {
   const curTeam = baseTeamIds.slice()
   const used = new Set(curTeam)
+  const usedGroups = new Set()
+  for (const hid of curTeam) {
+    const g = index.profiles.get(hid)?.pickGroup
+    if (g) usedGroups.add(g)
+  }
 
+  // 若对手在己方下一手前仍有选人，保守假设池中 1 名最高战力公共抢手英雄可能被抢/禁
   const blockedSim = new Set()
   if (!stateInfo.isPeak && stateInfo.enemyPicks.length < 5 && curTeam.length < 4) {
     let bestSteal = null
@@ -1149,6 +1230,7 @@ function projectBestCompletion(baseTeamIds, stateInfo, index, laneTopPool) {
       if (stateInfo.enemyUsedConfidence >= 0.7 && stateInfo.enemyUsedSet.has(hid)) continue
       const p = index.profiles.get(hid)
       if (!p) continue
+      if (p.pickGroup && stateInfo.enemyPickGroups.has(p.pickGroup)) continue
       if (!p.laneIds.some((l) => (stateInfo.enemyLaneInfo.openWeights.get(l) || 0) > 0)) continue
       if (p.basePower > bestStealPower) {
         bestStealPower = p.basePower
@@ -1171,11 +1253,14 @@ function projectBestCompletion(baseTeamIds, stateInfo, index, laneTopPool) {
       for (const c of p.combos) {
         if (c.tier !== 'strong') continue
         for (const cid of c.ids) {
+          const cp = index.profiles.get(cid)
           if (
+            cp &&
             !baseSet.has(cid) &&
             !blockedSim.has(cid) &&
+            !(cp.pickGroup && usedGroups.has(cp.pickGroup)) &&
             stateInfo.availableSet.has(cid) &&
-            index.profiles.get(cid)?.laneSet.has(targetLane)
+            cp.laneSet.has(targetLane)
           ) {
             extraCombos.push(cid)
           }
@@ -1183,17 +1268,28 @@ function projectBestCompletion(baseTeamIds, stateInfo, index, laneTopPool) {
       }
     }
 
-    const baseCandidates = (laneTopPool.get(targetLane) || []).filter(
-      (hid) => !used.has(hid) && !blockedSim.has(hid)
-    )
+    const baseCandidates = (laneTopPool.get(targetLane) || []).filter((hid) => {
+      if (used.has(hid) || blockedSim.has(hid)) return false
+      const g = index.profiles.get(hid)?.pickGroup
+      return !g || !usedGroups.has(g)
+    })
     const candSet = new Set(baseCandidates)
     for (const cid of extraCombos) candSet.add(cid)
     const candidates = Array.from(candSet)
-    const fallbackPool =
-      candidates.length > 0
-        ? candidates
-        : stateInfo.available.filter((hid) => !used.has(hid)).slice(0, 6)
 
+    let fallbackPool = candidates
+    if (fallbackPool.length === 0) {
+      fallbackPool = stateInfo.available
+        .filter((hid) => {
+          if (used.has(hid)) return false
+          const g = index.profiles.get(hid)?.pickGroup
+          return !g || !usedGroups.has(g)
+        })
+        .slice(0, 6)
+    }
+    if (fallbackPool.length === 0) {
+      fallbackPool = stateInfo.available.filter((hid) => !used.has(hid)).slice(0, 6)
+    }
     if (fallbackPool.length === 0) break
 
     let bestHid = fallbackPool[0]
@@ -1210,6 +1306,8 @@ function projectBestCompletion(baseTeamIds, stateInfo, index, laneTopPool) {
 
     curTeam.push(bestHid)
     used.add(bestHid)
+    const bestGroup = index.profiles.get(bestHid)?.pickGroup
+    if (bestGroup) usedGroups.add(bestGroup)
   }
 
   return evaluateComp(curTeam, stateInfo.enemyPicks, stateInfo, index, { isProjected: true })
@@ -1229,16 +1327,23 @@ function runPeakBeamSearch(stateInfo, index) {
     return null
   }
 
+  // 为每个空缺分路精选候选池（剔除已锁定的 pickGroup，按单卡强度前 8 + 与已选/顶级英雄有强协同者）
   const laneCandidates = new Map()
   const topMetaSet = new Set(baseTeam)
+  const filterByBaseGroup = (id) => {
+    if (!stateInfo.availableSet.has(id)) return false
+    const g = profiles.get(id)?.pickGroup
+    return !g || !stateInfo.myPickGroups.has(g)
+  }
   for (const l of openLanes) {
-    const list = (laneHeroLists.get(l) || []).filter((id) => stateInfo.availableSet.has(id))
+    const list = (laneHeroLists.get(l) || []).filter(filterByBaseGroup)
     for (const id of list.slice(0, 5)) topMetaSet.add(id)
   }
 
   for (const l of openLanes) {
-    const list = (laneHeroLists.get(l) || []).filter((id) => stateInfo.availableSet.has(id))
+    const list = (laneHeroLists.get(l) || []).filter(filterByBaseGroup)
     const picked = new Set(list.slice(0, 8))
+    // 补充能与顶级核心构成 strong 协同的英雄
     for (const id of list.slice(8, 22)) {
       const p = profiles.get(id)
       if (!p) continue
@@ -1250,6 +1355,7 @@ function runPeakBeamSearch(stateInfo, index) {
     laneCandidates.set(l, Array.from(picked))
   }
 
+  // 按分路顺序扩展，避免同一 5 人组合重复排列，并严格排除同 pickGroup 冲突
   const BEAM_WIDTH = 12
   let beam = [{ team: baseTeam, score: 0 }]
 
@@ -1260,8 +1366,16 @@ function runPeakBeamSearch(stateInfo, index) {
 
     for (const node of beam) {
       const nodeSet = new Set(node.team)
+      const nodeGroups = new Set()
+      for (const nid of node.team) {
+        const ng = profiles.get(nid)?.pickGroup
+        if (ng) nodeGroups.add(ng)
+      }
+
       for (const hid of cands) {
         if (nodeSet.has(hid)) continue
+        const hg = profiles.get(hid)?.pickGroup
+        if (hg && nodeGroups.has(hg)) continue
         const nextTeam = [...node.team, hid]
         const key = nextTeam
           .slice()
@@ -1271,10 +1385,9 @@ function runPeakBeamSearch(stateInfo, index) {
         seenKeys.add(key)
 
         const ev = evaluateComp(nextTeam, [], stateInfo, index, { isProjected: true })
+        // 轻微确定性种子扰动，使不同 seed 的巅峰对决在同档顶级体系间有自然变化
         const jitter =
-          (detHash01(`${stateInfo.seed}|${stateInfo.seriesIndex}|${stateInfo.mySide}|peak|${key}`) -
-            0.5) *
-          0.45
+          (detHash01(`${stateInfo.seed}|${stateInfo.seriesIndex}|${stateInfo.mySide}|peak|${key}`) - 0.5) * 0.45
         nextBeam.push({ team: nextTeam, score: ev.total + jitter, ev })
       }
     }
@@ -1292,6 +1405,7 @@ function runPeakBeamSearch(stateInfo, index) {
   const baseSet = new Set(baseTeam)
   const remainingBlueprintIds = bestBlueprint.team.filter((id) => !baseSet.has(id))
 
+  // 从冠军蓝图中优先拿出核心支点（最高战力 + 摇摆/核心位）
   remainingBlueprintIds.sort((a, b) => {
     const pa = profiles.get(a)
     const pb = profiles.get(b)
@@ -1321,16 +1435,19 @@ function buildPickReason(heroId, evalRes, prevMetrics, stateInfo, index, isPeakB
     parts.push(`补齐${laneName}${name}`)
   }
 
+  // 1. 强协同亮点
   const newCombo = evalRes.completedCombos.find((c) => c.ids.includes(heroId))
   if (newCombo) {
     parts.push(`成型「${newCombo.name}」联动`)
   }
 
+  // 2. 机制克制亮点
   const newCounter = evalRes.countersHit.find((r) => r.counterSet.has(heroId))
   if (newCounter) {
     parts.push(`针对反制${newCounter.tag}`)
   }
 
+  // 3. 结构补齐亮点
   if (p && p.front >= 2 && (prevMetrics?.frontSum || 0) < 6) {
     parts.push('补足前排承伤')
   } else if (p && p.engage >= 2 && (prevMetrics?.engageSum || 0) < 3) {
@@ -1364,6 +1481,7 @@ function decidePick(stateInfo, index) {
   const { profiles, laneHeroLists } = index
   const { available, myPicks, enemyPicks, isPeak } = stateInfo
 
+  // 极端兜底：仅剩 1 名可选英雄
   if (available.length <= 1) {
     const hid = available[0]
     const p = profiles.get(hid)
@@ -1405,6 +1523,7 @@ function decidePick(stateInfo, index) {
         .map((id) => profiles.get(id)?.name || id)
         .join('+')
 
+      // 构造 shortlist（从最优蓝图剩余成员及其他备选蓝图首推汇总）
       const seen = new Set()
       const shortlist = []
       const baseSet = new Set(myPicks)
@@ -1436,26 +1555,24 @@ function decidePick(stateInfo, index) {
         heroName: p?.name || '',
         reason: buildPickReason(hid, stepEval, prevEval?.metrics, stateInfo, index, true),
         style: peakRes.ev?.style || stepEval.style,
-        shortlist:
-          shortlist.length > 0
-            ? shortlist
-            : [
-                {
-                  heroId: hid,
-                  name: p?.name || '',
-                  lane: LANE_NAMES[p?.primaryLane || 1],
-                  score: round1(peakRes.ev?.total || stepEval.total),
-                  reasons: ['巅峰对决最优体系'],
-                  lineup: blueprintNames,
-                  banImpact: null,
-                  banTarget: null,
-                },
-              ],
+        shortlist: shortlist.length > 0 ? shortlist : [
+          {
+            heroId: hid,
+            name: p?.name || '',
+            lane: LANE_NAMES[p?.primaryLane || 1],
+            score: round1(peakRes.ev?.total || stepEval.total),
+            reasons: ['巅峰对决最优体系'],
+            lineup: blueprintNames,
+            banImpact: null,
+            banTarget: null,
+          },
+        ],
       }
     }
   }
 
   // 分支 B：常规 / 全局 BP 两阶段前瞻选人
+  // 阶段 1：全量候选快速精确评估
   const stage1 = []
   for (const hid of available) {
     const evalRes = evaluateComp([...myPicks, hid], enemyPicks, stateInfo, index, {
@@ -1480,17 +1597,19 @@ function decidePick(stateInfo, index) {
 
   stage1.sort((a, b) => b.immScore - a.immScore)
 
+  // 阶段 2：若本手选完仍未满 5 人，对 Top 候选做 5 人完备阵容前瞻推演
   const needRollout = myPicks.length < 4
   let finalCandidates = stage1
 
   if (needRollout) {
-    // 为每个分路预构建前 5 强 + 前排/开团/保排功能位候选池，加速推演同时不漏功能补位
+    // 为每个分路预构建前 5 强 + 前排/开团/保排功能位候选池（非游走路优先非主路游走，避免推演漏掉正经功能位）
     const laneTopPool = new Map()
     for (const l of LANES) {
       const list = (laneHeroLists.get(l) || []).filter((id) => stateInfo.availableSet.has(id))
       const chosen = new Set(list.slice(0, 5))
       const funcSorted = list
         .slice(5, 22)
+        .filter((id) => l === 5 || profiles.get(id)?.primaryLane !== 5)
         .map((id) => {
           const p = profiles.get(id)
           return {
@@ -1503,6 +1622,7 @@ function decidePick(stateInfo, index) {
       laneTopPool.set(l, Array.from(chosen))
     }
 
+    // 精选 Top 14 候选（同时确保每个我方空缺分路至少保送前 2 名，不遗漏关键补位）
     const topSet = new Set()
     const toExpand = []
     for (const item of stage1.slice(0, 12)) {
@@ -1522,16 +1642,12 @@ function decidePick(stateInfo, index) {
       }
     }
 
-    const immWeight =
-      myPicks.length === 0 ? 0.56 : myPicks.length === 1 ? 0.52 : myPicks.length === 2 ? 0.48 : 0.44
+    const immWeight = myPicks.length === 0 ? 0.56 : myPicks.length === 1 ? 0.52 : myPicks.length === 2 ? 0.48 : 0.44
     const projWeight = 1 - immWeight
 
     finalCandidates = toExpand.map((item) => {
       const proj = projectBestCompletion([...myPicks, item.heroId], stateInfo, index, laneTopPool)
-      const blended =
-        item.immScore * immWeight +
-        (proj.total + item.urgency * 0.65) * projWeight +
-        item.jitter * 0.2
+      const blended = item.immScore * immWeight + (proj.total + item.urgency * 0.65) * projWeight + item.jitter * 0.2
       return {
         ...item,
         projEval: proj,
@@ -1593,8 +1709,10 @@ function decidePick(stateInfo, index) {
   }
 }
 
-/** 计算某方在各分路上的可用池断层（Top1 与 Top2/Top3 的战力落差） */
-function computeLaneCliffs(stateInfo, index, excludeSet) {
+/**
+ * 计算某方在各分路上的可用池断层（Top1 与 Top2/Top3 的战力落差）
+ */
+function computeLaneCliffs(stateInfo, index, excludeSet, excludeGroups) {
   const cliffs = new Map()
   for (const lane of LANES) {
     const list = []
@@ -1602,7 +1720,9 @@ function computeLaneCliffs(stateInfo, index, excludeSet) {
       if (!stateInfo.availableSet.has(hid)) continue
       if (excludeSet && excludeSet.has(hid)) continue
       const p = index.profiles.get(hid)
-      if (p) list.push({ id: hid, power: p.basePower, tierRank: p.tierRank })
+      if (!p) continue
+      if (excludeGroups && p.pickGroup && excludeGroups.has(p.pickGroup)) continue
+      list.push({ id: hid, power: p.basePower, tierRank: p.tierRank })
       if (list.length >= 4) break
     }
     const top1 = list[0]?.power || 40
@@ -1692,9 +1812,10 @@ function decideBan(stateInfo, index) {
 
   const isPhase2 = enemyPicks.length >= 2 || myPicks.length >= 2
   const enemyExclude = stateInfo.enemyUsedConfidence >= 0.7 ? stateInfo.enemyUsedSet : null
-  const enemyCliffs = computeLaneCliffs(stateInfo, index, enemyExclude)
-  const myCliffs = computeLaneCliffs(stateInfo, index, null)
+  const enemyCliffs = computeLaneCliffs(stateInfo, index, enemyExclude, stateInfo.enemyPickGroups)
+  const myCliffs = computeLaneCliffs(stateInfo, index, null, stateInfo.myPickGroups)
 
+  // 评估敌方当前已选阵容缺口（用于判断禁掉某英雄是否直击敌方软肋）
   let eFront = 0
   let eEngage = 0
   let ePeel = 0
@@ -1712,6 +1833,7 @@ function decideBan(stateInfo, index) {
     if (ep.isSquishyCarry) eSquishy++
   }
 
+  // 评估我方当前已选阵容特征（用于识别护核需求与当前风格）
   const myCompEval =
     myPicks.length > 0 ? evaluateComp(myPicks, enemyPicks, stateInfo, index) : null
   const myStyle = myCompEval?.style || {
@@ -1720,7 +1842,7 @@ function decideBan(stateInfo, index) {
     summary: '先手限制版本强点与对手体系，保留多套阵容后手变化。',
   }
 
-  // 蓝方一阶段留牌：若有 2+ 个 T0/T0.5 可选，略微避开禁掉自己的头号 B1 一抢目标
+  // 蓝方一阶段留牌：识别蓝方自己最想 B1 抢的顶级英雄，若有 2+ 个 T0 可选则略微避开禁掉自己的头号 B1 目标
   let blueTopB1Target = null
   if (!isPhase2 && stateInfo.mySide === 'blue') {
     const topTargets = available
@@ -1740,51 +1862,60 @@ function decideBan(stateInfo, index) {
     const p = profiles.get(hid)
     if (!p) continue
 
+    // 1. 敌方可用性判定：
+    // (a) 本局对手已选过同 pickGroup 英雄（如元流之子任一形态）-> 对手必不可能再选该组其他形态，绝不浪费 Ban 位
+    // (b) 全局 BP 前局敌方已用过该英雄 -> 降低禁选价值避免浪费 Ban 位
+    const enemyGroupLocked = Boolean(p.pickGroup && stateInfo.enemyPickGroups.has(p.pickGroup))
     const enemyAlreadyUsed =
       stateInfo.mode === 'global' &&
       !stateInfo.isPeak &&
       stateInfo.enemyUsedConfidence >= 0.7 &&
       stateInfo.enemyUsedSet.has(hid)
 
+    // 计算敌方空缺分路适配权重（若已同组锁定则敌方无法选取，适配权重置 0）
     let enemyOpenFit = 0
     let bestChokeLane = null
     let chokeScore = 0
 
-    for (const l of p.laneIds) {
-      const w = enemyLaneInfo.openWeights.get(l) || 0
-      if (w > enemyOpenFit) enemyOpenFit = w
-      if (w > 0 && isPhase2) {
-        const cliff = enemyCliffs.get(l)
-        if (cliff) {
-          const rankIdx = cliff.topIds.indexOf(hid)
-          let localChoke = 0
-          if (rankIdx === 0) {
-            localChoke = 6.5 + Math.min(8.5, cliff.drop12 * 0.55 + cliff.drop13 * 0.25)
-            if (cliff.highTierCount <= 2) localChoke += 3.2
-          } else if (rankIdx === 1) {
-            localChoke = 3.2 + Math.min(5.0, cliff.drop13 * 0.35)
-          }
-          localChoke *= w
-          if (localChoke > chokeScore) {
-            chokeScore = localChoke
-            bestChokeLane = l
+    if (!enemyGroupLocked) {
+      for (const l of p.laneIds) {
+        const w = enemyLaneInfo.openWeights.get(l) || 0
+        if (w > enemyOpenFit) enemyOpenFit = w
+        if (w > 0 && isPhase2) {
+          const cliff = enemyCliffs.get(l)
+          if (cliff) {
+            const rankIdx = cliff.topIds.indexOf(hid)
+            let localChoke = 0
+            if (rankIdx === 0) {
+              localChoke = 6.5 + Math.min(8.5, cliff.drop12 * 0.55 + cliff.drop13 * 0.25)
+              if (cliff.highTierCount <= 2) localChoke += 3.2
+            } else if (rankIdx === 1) {
+              localChoke = 3.2 + Math.min(5.0, cliff.drop13 * 0.35)
+            }
+            localChoke *= w
+            if (localChoke > chokeScore) {
+              chokeScore = localChoke
+              bestChokeLane = l
+            }
           }
         }
       }
     }
 
-    // 1. 基础版本威胁分
+    // 2. 基础版本威胁分
     let metaThreat = (p.basePower - 45) * 0.72
     if (!isPhase2) {
+      // 一阶段：红方更急需封锁版本 T0/T0.5 先手怪，蓝方略微保留自己的 B1 目标
       if (stateInfo.mySide === 'red' && p.tierRank >= 4) {
         metaThreat += p.tierRank === 5 ? 8.5 : 4.2
       } else if (stateInfo.mySide === 'blue' && hid === blueTopB1Target) {
         metaThreat -= 7.5
       }
       if (p.flexCount >= 2 && p.tierRank >= 4) {
-        metaThreat += 2.2
+        metaThreat += 2.2 // 封锁版本顶级摇摆位
       }
     } else {
+      // 二阶段：若敌方已锁死该英雄的所有分路，则威胁大幅衰减
       if (enemyOpenFit === 0) {
         metaThreat = metaThreat * 0.12 - 28
       } else {
@@ -1792,7 +1923,7 @@ function decideBan(stateInfo, index) {
       }
     }
 
-    // 2. 保护我方已选核心
+    // 3. 保护我方已选核心（封锁天克我方已选英雄的强反制位）
     let protectScore = 0
     let protectTag = ''
     if (myPicks.length > 0 && enemyOpenFit > 0) {
@@ -1811,6 +1942,7 @@ function decideBan(stateInfo, index) {
           }
         }
       }
+      // 宏观护核：我方有脆皮且缺保排，对手空位高突进刺客威胁大
       if (
         myCompEval &&
         myCompEval.metrics.peelSum < 2 &&
@@ -1823,7 +1955,7 @@ function decideBan(stateInfo, index) {
       protectScore *= 0.35 + 0.65 * enemyOpenFit
     }
 
-    // 3. 拆对手强协同联动
+    // 4. 拆对手强协同联动
     let comboDenyScore = 0
     let comboDenyName = ''
     if (enemyPicks.length > 0 && enemyOpenFit > 0) {
@@ -1842,7 +1974,7 @@ function decideBan(stateInfo, index) {
       comboDenyScore *= 0.4 + 0.6 * enemyOpenFit
     }
 
-    // 4. 断敌方阵容结构缺口
+    // 5. 断敌方阵容结构缺口（如敌方 3 手无前排/无开团/纯物理缺法伤）
     let gapFillScore = 0
     if (isPhase2 && enemyOpenFit > 0) {
       if (eFront < 3 && p.front >= 2) gapFillScore += 4.8
@@ -1853,7 +1985,7 @@ function decideBan(stateInfo, index) {
       gapFillScore *= enemyOpenFit
     }
 
-    // 5. 防误伤己方薄弱空位
+    // 6. 防误伤己方：若此英雄是己方薄弱空缺分路的唯一顶级选择，且非天克我方核心，则避免自断后路
     let selfHarmPenalty = 0
     if (isPhase2 && protectScore < 12) {
       for (const l of p.laneIds) {
@@ -1861,6 +1993,7 @@ function decideBan(stateInfo, index) {
         if (myW <= 0) continue
         const myCliff = myCliffs.get(l)
         if (myCliff && myCliff.topIds[0] === hid && myCliff.drop12 >= 8) {
+          // 如果它对我方有强协同，误伤更痛
           const myComboPartner = p.combos.some(
             (c) => c.tier === 'strong' && c.ids.some((cid) => cid !== hid && myPickSet.has(cid))
           )
@@ -1872,7 +2005,7 @@ function decideBan(stateInfo, index) {
       }
     }
 
-    const usedPenalty = enemyAlreadyUsed ? 18.0 : 0
+    const usedPenalty = (enemyAlreadyUsed ? 18.0 : 0) + (enemyGroupLocked ? 65.0 : 0)
     const jitter =
       (detHash01(
         `${stateInfo.seed}|${stateInfo.seriesIndex}|g${stateInfo.gameNumber}|s${stateInfo.stepIndex}|${stateInfo.mySide}|ban|${hid}`

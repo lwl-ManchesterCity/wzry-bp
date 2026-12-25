@@ -13,14 +13,21 @@ import { RADAR_KEYS } from './synergy.mjs'
 
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
 
-const PHASE_COPY = {
+const PHASE_COPY_FIGHT = {
   early: '前期强势（0–8 分钟）：优先抢中线权与河道资源，趁对手发育未成型前主动入侵野区提速滚雪球。',
   mid: '中期发力（8–15 分钟）：围绕主宰/暴君团战与中外塔争夺打节奏，抓住核心两件套窗口奠定胜势。',
   late: '中后期大核（15 分钟+）：前期稳住视野与兵线发育、减少无谓接团，拖到核心三件套成型后正面接管团战。',
   balanced: '全期均衡衔接：前、中、后期均有发力点，根据对手强势期灵活选择提速逼团或稳守反打。',
 }
 
-function summarizeTeam({ side, name, oppName, synergy, closure, axes, meta, oppClosure }) {
+const PHASE_COPY_SKIRMISH = {
+  early: '前期强势（0–8 分钟）：优先抢边中线权与小规模节奏，尽量避免无优势正面 5v5 硬碰硬。',
+  mid: '中期发力（8–15 分钟）：围绕转线运营、视野拉扯与局部以多打少寻找突破口，避免正面硬接团。',
+  late: '中后期大核（15 分钟+）：前期稳住视野与兵线发育，后期依托拉扯、保核反打或抓对手失误破局，切忌正面硬拼。',
+  balanced: '全期均衡衔接：前、中、后期以稳健控线、视野运营与局部反打为主，避开正面硬碰硬。',
+}
+
+function summarizeTeam({ side, name, oppName, synergy, closure, axes, meta, oppClosure, offRoleCount = 0 }) {
   const isBlue = side === 'blue'
   const strengths = []
   const weaknesses = []
@@ -50,7 +57,11 @@ function summarizeTeam({ side, name, oppName, synergy, closure, axes, meta, oppC
     strengths.push(`版本强度在线（均分 ${meta.avg}），英雄个体容错较高`)
   }
   if (!strengths.length) {
-    strengths.push(`整体结构均衡（体系闭环 ${closure.passed}/${closure.total}），具备多点发力空间`)
+    strengths.push(
+      closure.passed <= 3
+        ? `阵容缺乏明显结构长板（体系闭环仅 ${closure.passed}/${closure.total}），主要依赖个体操作与局部抓失误`
+        : `整体结构相对均衡（体系闭环 ${closure.passed}/${closure.total}），具备多点发力空间`,
+    )
   }
 
   // 3. 短板与缺口
@@ -65,13 +76,16 @@ function summarizeTeam({ side, name, oppName, synergy, closure, axes, meta, oppC
   }
   const blockedPaths = (closure.paths?.paths || []).filter((p) => p.status === 'blocked')
   if (blockedPaths.length) {
-    weaknesses.push(`${blockedPaths.map((p) => p.label).join('、')}路径受对手克制难以直接执行`)
+    const selfBlocked = blockedPaths.every((p) => String(p.detail || '').startsWith('自身条件不足'))
+    weaknesses.push(
+      `${blockedPaths.map((p) => p.label).join('、')}路径${selfBlocked ? '因自身条件不足' : '受阵容结构与对手克制影响'}难以直接执行`,
+    )
   }
   if (!weaknesses.length) {
     weaknesses.push('阵容七项闭环齐全，容错较高，需防范对手针对性避战拉扯')
   }
 
-  // 4. 强势期与推荐打法（修复 phaseCounts -> phaseCount 拼写 Bug，按真实人数分布判定发力期）
+  // 4. 强势期与推荐打法（统一路径与错位约束状态机，杜绝内部逻辑打架）
   const phaseCount = synergy.structure.phaseCount || { early: 0, mid: 0, late: 0 }
   const earlyN = phaseCount.early || 0
   const midN = phaseCount.mid || 0
@@ -82,28 +96,64 @@ function summarizeTeam({ side, name, oppName, synergy, closure, axes, meta, oppC
   else if (midN >= 3) dominantPhase = 'mid'
   else if (earlyN > lateN) dominantPhase = 'early'
   else if (lateN > earlyN) dominantPhase = 'late'
-  const keyTiming = `${PHASE_COPY[dominantPhase]}（前${earlyN}/中${midN}/后${lateN}）`
 
-  const openPaths = (closure.paths?.paths || []).filter((p) => p.status === 'open')
+  const allPaths = closure.paths?.paths || []
+  const openPaths = allPaths.filter((p) => p.status === 'open')
+  const contestedPaths = allPaths.filter((p) => p.status === 'contested')
+  const teamfightPath = allPaths.find((p) => p.key === 'teamfight')
+  const siegePath = allPaths.find((p) => p.key === 'siege')
+  const pickPath = allPaths.find((p) => p.key === 'pick')
+  const usableCount = openPaths.length + contestedPaths.length
+  const canFightFront = teamfightPath?.status !== 'blocked' && offRoleCount < 2
+
+  const keyTiming = `${(canFightFront ? PHASE_COPY_FIGHT : PHASE_COPY_SKIRMISH)[dominantPhase]}（前${earlyN}/中${midN}/后${lateN}）`
+
   const gameplan = []
-  if (openPaths.length) {
-    for (const p of openPaths.slice(0, 2)) {
-      gameplan.push(`优先执行「${p.label}」胜利路径：${p.detail}`)
+  if (offRoleCount >= 2) {
+    // 严重分路错位：全部建议统一围绕调整落位与守线避战，不与提速逼团自相矛盾
+    gameplan.push(`当前存在 ${offRoleCount} 人分路错位，建议优先调整至主/副路落位，实战中以守线发育避战为主`)
+    gameplan.push('错位状态下对线与野区节奏吃紧，尽量避开关键资源团正面硬拼，以换资源和防守反打过渡')
+    gameplan.push('待核心装备成型或对手强开脱节后，再寻找局部以多打少的反击窗口')
+  } else if (usableCount === 0) {
+    // 三条进攻路径全部封死：全部建议统一围绕防守反打与守线拖节奏
+    gameplan.push('三条进攻路径均受限，建议以防守反打、守线发育和等待对手先手失误为主')
+    gameplan.push('优先保住中路兵线与河道防守视野，避免在无优势地形主动开团或强行抓单')
+    gameplan.push('依托防御塔与高地地形拖延节奏，抓对手冲阵脱节或技能真空期反打')
+  } else {
+    if (openPaths.length) {
+      for (const p of openPaths.slice(0, 2)) {
+        gameplan.push(`优先执行「${p.label}」胜利路径：${p.detail}`)
+      }
+    } else if (contestedPaths.length) {
+      const topC = contestedPaths[0]
+      gameplan.push(`核心突破口在于「${topC.label}」（受制状态）：${topC.detail}`)
     }
-  } else {
-    gameplan.push(`利用${leadingAxes[0]?.label || '局部节奏'}寻找小规模人数差，避免陷入被动消耗`)
-  }
-  if (oppClosure.missing.length) {
-    gameplan.push(`针对${oppName}「缺${oppClosure.missing[0]}」的短板，在关键资源团果断提速施压`)
-  } else {
-    gameplan.push(`围绕${name}的强势期控好河道视野与中线权，稳步推进外塔`)
-  }
-  if (gameplan.length < 3) {
-    gameplan.push(
-      closure.passed >= 6
-        ? '正面 5v5 容错充足，优先逼迫对手接龙团或高地团'
-        : '尽量避开纯正面硬碰硬，通过转线牵制与抓单创造突破口',
-    )
+
+    if (gameplan.length < 3) {
+      if (oppClosure.missing.length) {
+        gameplan.push(
+          canFightFront
+            ? `针对${oppName}「缺${oppClosure.missing[0]}」的短板，在关键资源团果断提速施压`
+            : `针对${oppName}「缺${oppClosure.missing[0]}」的短板，通过转线运营与视野拉扯持续施压`,
+        )
+      } else {
+        gameplan.push(`围绕${name}的强势期控好河道视野与中线权，稳步推进外塔`)
+      }
+    }
+
+    if (gameplan.length < 3) {
+      if (teamfightPath?.status === 'open') {
+        gameplan.push('正面团战路径畅通，可围绕主宰/暴君与视野主动逼团扩大优势')
+      } else if (closure.passed >= 6 && teamfightPath?.status === 'contested') {
+        gameplan.push('正面 5v5 具备一战之力，抢占先手视野后可围绕关键龙团决胜')
+      } else if (pickPath?.status !== 'blocked') {
+        gameplan.push('尽量避开纯正面硬碰硬，通过转线牵制与局部抓单创造突破口')
+      } else if (siegePath?.status !== 'blocked') {
+        gameplan.push('避开正面强开与盲目抓单，围绕中线权与龙兵稳步推进磨塔')
+      } else {
+        gameplan.push(`利用${leadingAxes[0]?.label || '局部节奏'}寻找小规模人数差，稳扎稳打积累优势`)
+      }
+    }
   }
 
   return {
@@ -148,12 +198,26 @@ export function createLocalReviewEngine({
     const blueName = snapshot?.blueName || '蓝色方'
     const redName = snapshot?.redName || '红色方'
 
-    // 1. 组合协同 + 结构 + 八维雷达
+    // 1. 组合协同 + 结构 + 八维雷达（全局 BP 下，对手前局已用的废 Ban 不计入「拆组合」）
+    const isPeak = Boolean(snapshot?.currentGame?.isPeak)
+    const isGlobalSeries = !isPeak && snapshot?.settings?.mode === 'global' && Number(snapshot?.settings?.format || 1) > 1
+    const groupOf = (id) => heroMap.get(Number(id))?.pickGroup || `hero-${id}`
+    const prevGames = snapshot?.previousGames || []
+    const prevBlueGroups = isGlobalSeries
+      ? new Set(prevGames.filter((g) => !g?.isPeak).flatMap((g) => (g.actions || []).filter((a) => a.side === 'blue' && a.type === 'pick').map((a) => groupOf(a.heroId))))
+      : null
+    const prevRedGroups = isGlobalSeries
+      ? new Set(prevGames.filter((g) => !g?.isPeak).flatMap((g) => (g.actions || []).filter((a) => a.side === 'red' && a.type === 'pick').map((a) => groupOf(a.heroId))))
+      : null
+
     const blueBans = actions.filter((a) => a.side === 'blue' && a.type === 'ban').map((a) => Number(a.heroId))
     const redBans = actions.filter((a) => a.side === 'red' && a.type === 'ban').map((a) => Number(a.heroId))
-    const blueSynergy = synergyEngine.analyzeTeam(bluePicks, redBans)
-    const redSynergy = synergyEngine.analyzeTeam(redPicks, blueBans)
+    const effectiveRedBans = prevBlueGroups ? redBans.filter((id) => !prevBlueGroups.has(groupOf(id))) : redBans
+    const effectiveBlueBans = prevRedGroups ? blueBans.filter((id) => !prevRedGroups.has(groupOf(id))) : blueBans
+    const blueSynergy = synergyEngine.analyzeTeam(bluePicks, effectiveRedBans)
+    const redSynergy = synergyEngine.analyzeTeam(redPicks, effectiveBlueBans)
     const crossNotes = synergyEngine.compareSides(blueSynergy, redSynergy)
+      .map((n) => n.replace(/蓝方/g, blueName).replace(/红方/g, redName))
     const blueRadar = synergyEngine.radarProfile(bluePicks)
     const redRadar = synergyEngine.radarProfile(redPicks)
     const synergyMatchup = { blue: blueSynergy, red: redSynergy, crossNotes }
@@ -171,13 +235,23 @@ export function createLocalReviewEngine({
     const lineupInput = snapshot?.lineups || {}
     const axes = matchupModel.compareAxes(bluePicks, redPicks)
     const lanes = matchupModel.laneMatchups(bluePicks, redPicks, lineupInput.blue || null, lineupInput.red || null)
-    const axisNotes = matchupModel.axisNotes(axes)
+    const axisNotes = matchupModel.axisNotes(axes, blueName, redName)
     const matchup = { axes, lanes, notes: axisNotes }
+
+    // 提取实际落位（laneId -> heroId），供化学反应双游走中路摇摆精确判定
+    const toAssignedMap = (picks, manual) => {
+      const res = matchupModel.assignLanes(picks, manual)
+      const map = {}
+      for (const [laneId, item] of res.slots.entries()) map[laneId] = item.id
+      return map
+    }
+    const blueAssignedLanes = toAssignedMap(bluePicks, lineupInput.blue || null)
+    const redAssignedLanes = toAssignedMap(redPicks, lineupInput.red || null)
 
     // 3. 体系闭环度 + 胜利路径
     const blueClosure = judgeComposition(blueSynergy, redSynergy)
     const redClosure = judgeComposition(redSynergy, blueSynergy)
-    const closureCompare = compareComposition(blueClosure, redClosure)
+    const closureCompare = compareComposition(blueClosure, redClosure, blueName, redName)
 
     // 4. 版本强度、机制硬克制 & 化学反应（经济分配 + 手长风筝）
     const metaCompare = metaModel.compare(bluePicks, redPicks)
@@ -195,7 +269,7 @@ export function createLocalReviewEngine({
       ? counterEngine.analyze(bluePicks, redPicks)
       : { blueHits: [], redHits: [], blueScore: 0, redScore: 0, diff: 0 }
     const chemistry = chemistryEngine
-      ? chemistryEngine.analyze(bluePicks, redPicks)
+      ? chemistryEngine.analyze(bluePicks, redPicks, { blueLanes: blueAssignedLanes, redLanes: redAssignedLanes })
       : { blue: { economyScore: 0, economyStatus: 'balanced', economyNote: '' }, red: { economyScore: 0, economyStatus: 'balanced', economyNote: '' }, economyDiff: 0, kiteEdge: 0, kiteWinner: null, kiteNote: '', totalDiff: 0 }
     const bpStrategyResult = bpStrategy.analyze({
       bluePicks,
@@ -205,8 +279,9 @@ export function createLocalReviewEngine({
       actions,
       blueSynergy,
       redSynergy,
-      previousGames: snapshot?.previousGames || [],
+      previousGames: prevGames,
       settings: snapshot?.settings || {},
+      isPeak,
       blueName,
       redName,
     })
@@ -225,12 +300,26 @@ export function createLocalReviewEngine({
     const redEffMeta = effectiveMetaAvg(redMeta)
     const effMetaDiff = blueEffMeta - redEffMeta
 
-    // 组合协同防刷分：精选强协同权重大但最多计 2 条，避免同一核心叠加 3–4 条强组合把胜率拉爆
+    // 组合协同防刷分：精选强协同最多计 2 条；若多条强协同共享朵莉亚（159）同一大招刷新 CD，后续条目按 33% 备选价值折算
     const comboScoreOf = (teamSyn) => {
-      const explicitStrong = Math.min(2, teamSyn.combos.filter((c) => c.tier === 'strong' && c.source !== 'derived').length)
+      const explicitList = teamSyn.combos.filter((c) => c.tier === 'strong' && c.source !== 'derived')
+      let explicitScore = 0
+      let explicitCount = 0
+      let doliaUsed = false
+      for (const c of explicitList) {
+        if (explicitCount >= 2) break
+        const usesDolia = (Array.isArray(c.heroIds) && c.heroIds.includes(159)) || (Array.isArray(c.heroes) && c.heroes.includes('朵莉亚'))
+        if (usesDolia && doliaUsed) {
+          explicitScore += 1.5
+        } else {
+          explicitScore += 4.5
+          if (usesDolia) doliaUsed = true
+        }
+        explicitCount += 1
+      }
       const derivedStrong = teamSyn.combos.filter((c) => c.tier === 'strong' && c.source === 'derived').length
       const conditional = Math.min(2, teamSyn.combos.filter((c) => c.tier !== 'strong').length)
-      return explicitStrong * 4.5 + Math.min(2, derivedStrong) * 2.5 + conditional * 1.0
+      return explicitScore + Math.min(2, derivedStrong) * 2.5 + conditional * 1.0
     }
     const comboDiff = comboScoreOf(synergyMatchup.blue) - comboScoreOf(synergyMatchup.red)
 
@@ -268,10 +357,10 @@ export function createLocalReviewEngine({
       return slot.natural ? pen : pen - 2.2
     }, 0)
     const offRoleDiff = laneRoleScore('blue') - laneRoleScore('red')
-    const pillarAxes = axesWeighted * 0.36 + laneEdgeAvg * 0.85 + offRoleDiff
+    const pillarAxes = axesWeighted * 0.36 + laneEdgeAvg * 0.65 + offRoleDiff
 
-    // 5d. 三源融合版本强度支柱
-    const pillarMeta = effMetaDiff * 0.45
+    // 5d. 三源融合版本强度支柱（系数校准至实际方差贡献 ~20%；无梯度降级且样本不足时严格归零）
+    const pillarMeta = (!metaCompare.fused && metaPolicy.diagnosticOnly) ? 0 : effMetaDiff * 0.34
 
     // 平滑 S 型曲线（tanh）映射至 [15, 85]：大差距平滑拉开层次、消灭 28/72 硬截断撞墙
     const toSmoothWinRate = (edge) => Math.round(50 + 35 * Math.tanh(edge / 44))
@@ -329,13 +418,16 @@ export function createLocalReviewEngine({
 
     const blueTempo = computeTempoModifiers(bluePicks, chemistry.blue, blueName)
     const redTempo = computeTempoModifiers(redPicks, chemistry.red, redName)
-    const phaseNotes = [...blueTempo.notes, ...redTempo.notes].slice(0, 3)
+    // 保留双方所有生效的特殊机制说明（不按蓝方截断，确保换边对称）
+    const phaseNotes = [...blueTempo.notes, ...redTempo.notes]
 
     const bPhase = blueSynergy.structure.phaseCount || { early: 0, mid: 0, late: 0 }
     const rPhase = redSynergy.structure.phaseCount || { early: 0, mid: 0, late: 0 }
+    // 后期 15m+ 去除前期入侵 tempoDiff，避免前期快攻重复继承到后期导致大后期阵容倒挂
+    const lateStyleDiff = (chemistry.styleDiff || 0) - (chemistry.styleBreakdown?.tempoDiff || 0)
     const earlyDelta = (bPhase.early - rPhase.early) * 3.4 + (blueTempo.early - redTempo.early) + chemistry.economyDiff * 0.65 + chemistry.kiteEdge * 0.55 + (matchup.axes.lane.diff * 0.30 + matchup.axes.skirmish.diff * 0.24 + laneEdgeAvg * 0.65) + rawEdge * 0.36
     const midDelta = (bPhase.mid - rPhase.mid) * 2.4 + (blueTempo.mid - redTempo.mid) + chemistry.economyDiff * 0.8 + chemistry.kiteEdge * 0.6 + (chemistry.styleDiff || 0) * 0.5 + (matchup.axes.rotate.diff * 0.24 + matchup.axes.teamfight.diff * 0.24) + rawEdge * 0.62
-    const lateDelta = (bPhase.late - rPhase.late) * 4.0 + (blueTempo.late - redTempo.late) + chemistry.kiteEdge * 0.55 + (chemistry.styleDiff || 0) * 0.45 + (matchup.axes.teamfight.diff * 0.28 + matchup.axes.siege.diff * 0.18) + rawEdge * 0.56
+    const lateDelta = (bPhase.late - rPhase.late) * 4.5 + (blueTempo.late - redTempo.late) + chemistry.kiteEdge * 0.55 + lateStyleDiff * 0.45 + (matchup.axes.teamfight.diff * 0.30 + matchup.axes.siege.diff * 0.20) + rawEdge * 0.42
     const phaseCurve = [
       { key: 'early', label: '前期 · 0–8m', blue: toSmoothWinRate(earlyDelta) },
       { key: 'mid', label: '中期 · 8–15m', blue: toSmoothWinRate(midDelta) },
@@ -361,7 +453,13 @@ export function createLocalReviewEngine({
       }
       if (chemistry.totalDiff * dir >= 2.2) {
         const loserChem = dir > 0 ? chemistry.red : chemistry.blue
-        if (loserChem.roamPenalty <= -3) reasons.push(`${loserName}存在非体系双游走重叠`)
+        if (loserChem.roamPenalty <= -3) {
+          reasons.push(
+            (loserChem.primaryRoamCount || 2) >= 3
+              ? `${loserName}存在${loserChem.primaryRoamCount}游走严重重叠`
+              : `${loserName}存在非体系双游走重叠`,
+          )
+        }
         else if (chemistry.kiteWinner === favoredSide) reasons.push('手长拉扯风筝占优')
         else if (loserChem.economyStatus === 'conflict') reasons.push(`${loserName}存在多核抢钱发育冲突`)
         else if (chemistry.styleNotes?.some((n) => n.winner === favoredSide)) reasons.push('跨队风格相克占优')
@@ -462,12 +560,27 @@ export function createLocalReviewEngine({
       keyFactors.push(`${topLane.lane}对位突破口：${laneWin}（${topLane.leader === 'blue' ? topLane.blue?.name : topLane.red?.name}）领先 ${Math.abs(topLane.edge)} 分，应优先围绕该路建立线权辐射野区`)
     }
     const earlyBlue = phaseCurve[0].blue
+    const midBlue = phaseCurve[1].blue
     const lateBlue = phaseCurve[2].blue
     if (Math.abs(earlyBlue - lateBlue) >= 6) {
-      if (earlyBlue > lateBlue) {
-        keyFactors.push(`节奏时间差：${blueName}前期占优（${earlyBlue}%）但后期回落至 ${lateBlue}%，需在 12 分钟前提速滚雪球，${redName}稳守高地拖大后期即可翻盘`)
+      if (earlyBlue > 50 && lateBlue < 50) {
+        keyFactors.push(`节奏时间差：${blueName}前期占优（${earlyBlue}%），但后期被${redName}反超（${100 - lateBlue}%），${blueName}需在 12 分钟前提速滚雪球，${redName}稳守拖后期更有机会`)
+      } else if (earlyBlue < 50 && lateBlue > 50) {
+        keyFactors.push(`节奏时间差：${redName}前期占优（${100 - earlyBlue}%），但后期被${blueName}反超（${lateBlue}%），${blueName}稳住前 8 分钟发育中后期更具主动权`)
+      } else if (earlyBlue > 50 && midBlue > 50 && lateBlue > 50) {
+        keyFactors.push(
+          earlyBlue > lateBlue
+            ? `节奏走势：${blueName}全程保持优势（前${earlyBlue}%/中${midBlue}%/后${lateBlue}%），但后期优势有所收窄，宜在中前期扩大经济差`
+            : `节奏走势：${blueName}全程占优且越打越强（前${earlyBlue}%/中${midBlue}%/后${lateBlue}%），稳步控图即可扩大胜势`,
+        )
+      } else if (earlyBlue < 50 && midBlue < 50 && lateBlue < 50) {
+        keyFactors.push(
+          lateBlue > earlyBlue
+            ? `节奏走势：${redName}全程保持优势（前${100 - earlyBlue}%/中${100 - midBlue}%/后${100 - lateBlue}%），${blueName}后期虽有回暖但仍处下风，需寻机抓关键团战失误`
+            : `节奏走势：${redName}全程占优且后期进一步扩大（前${100 - earlyBlue}%/中${100 - midBlue}%/后${100 - lateBlue}%），${blueName}前中期必须主动提速破局`,
+        )
       } else {
-        keyFactors.push(`节奏时间差：${redName}前期更强（${100 - earlyBlue}%）但后期${blueName}反超至 ${lateBlue}%，${blueName}稳住前 8 分钟发育即可接管中后期团战`)
+        keyFactors.push(`节奏波动：双方前中后期互有拉扯（${blueName} 前${earlyBlue}% → 中${midBlue}% → 后${lateBlue}%），中期关键龙团的视野与先手将直接决定局势走向`)
       }
     }
     if (synergyMatchup.blue.combos.length && keyFactors.length < 4) {
@@ -482,6 +595,10 @@ export function createLocalReviewEngine({
       keyFactors.push('10 分钟暗影主宰/暴君节点团战的先手开团与后排保护执行')
     }
 
+    // 手动分路错位统计
+    const blueOffRole = matchup.lanes.filter((l) => l.blue && !l.blue.natural).map((l) => `${l.blue.name}走${l.lane}`)
+    const redOffRole = matchup.lanes.filter((l) => l.red && !l.red.natural).map((l) => `${l.red.name}走${l.lane}`)
+
     const blueSummary = summarizeTeam({
       side: 'blue',
       name: blueName,
@@ -491,6 +608,7 @@ export function createLocalReviewEngine({
       axes: matchup.axes,
       meta: blueMeta,
       oppClosure: redClosure,
+      offRoleCount: blueOffRole.length,
     })
     const redSummary = summarizeTeam({
       side: 'red',
@@ -501,6 +619,7 @@ export function createLocalReviewEngine({
       axes: matchup.axes,
       meta: redMeta,
       oppClosure: blueClosure,
+      offRoleCount: redOffRole.length,
     })
     if (chemistry.blue.economyNote) {
       if (chemistry.blue.economyScore > 0) blueSummary.strengths.unshift(chemistry.blue.economyNote)
@@ -510,6 +629,8 @@ export function createLocalReviewEngine({
       if (chemistry.red.economyScore > 0) redSummary.strengths.unshift(chemistry.red.economyNote)
       else redSummary.weaknesses.unshift(chemistry.red.economyNote)
     }
+    if (blueOffRole.length) blueSummary.weaknesses.unshift(`分路存在错位补位（${blueOffRole.join('、')}），对位与团战发挥受限`)
+    if (redOffRole.length) redSummary.weaknesses.unshift(`分路存在错位补位（${redOffRole.join('、')}），对位与团战发挥受限`)
 
     const reviewPayload = {
       verdict: {

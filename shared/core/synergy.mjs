@@ -79,13 +79,17 @@ export function createSynergyEngine({ synergy, heroes, macro = null }) {
     }
   }
 
+  const PROJECTILE_BLOCK_IDS = new Set([509, 199, 130]) // 盾山、公孙离、宫本武藏
+
   // 显式配对只覆盖人工枚举过的组合；没枚举到的真实搭配（例如盾山+艾琳）
   // 靠机制模板在运行时推导，避免「库里没有 = 不存在」
   function deriveCombos(picks) {
     if (!hasMacro) return []
+    // 按固定英雄 ID 排序，保证推导协同与选人先后顺序完全无关（排列不变性）
     const list = picks
       .map((id) => ({ id: Number(id), name: nameOf(id), t: traitsOf(synergy, id), m: macroOf(macro, id) }))
       .filter((item) => item.t && item.m)
+      .sort((a, b) => a.id - b.id)
     const derived = []
     const pairKey = (a, b) => [a, b].sort((x, y) => x - y).join('+')
 
@@ -140,20 +144,30 @@ export function createSynergyEngine({ synergy, heroes, macro = null }) {
           }
         }
 
-        // 封挡接输出：正面封挡型辅助 + 持续输出核心
-        // 核心自带位移时不算「保护链」（那不是靠保护进场的），但盾山这种
-        // 能正面挡飞行物的辅助依然能给核心腾出安全输出位，属于另一类搭配
+        // 封挡接输出（仅限盾山/公孙离/宫本等真正具备格挡飞行物机制的英雄）；
+        // 其余高保人型辅助（蔡文姬/太乙/瑶/张飞等）归为「保排接输出」，不误写为盾山式格挡。
         if (!protectedHit) {
           for (const [P, C] of [[A, B], [B, A]]) {
             if (P.t.peel >= 3 && C.m.dps >= 3) {
-              push(
-                '封挡接输出',
-                'conditional',
-                P,
-                C,
-                `${P.name}正面封挡飞行物与突进，${C.name}可以在盾后稳定输出；核心自带位移，靠的不是贴身保护而是封挡腾出的角度`,
-                { carry: C.name, protector: P.name, recipient: C.name },
-              )
+              if (PROJECTILE_BLOCK_IDS.has(P.id)) {
+                push(
+                  '封挡接输出',
+                  'conditional',
+                  P,
+                  C,
+                  `${P.name}正面封挡飞行物与突进，${C.name}可以在盾后稳定输出；核心自带位移，靠的不是贴身保护而是封挡腾出的角度`,
+                  { carry: C.name, protector: P.name, recipient: C.name },
+                )
+              } else {
+                push(
+                  '保排接输出',
+                  'conditional',
+                  P,
+                  C,
+                  `${P.name}提供强力保排与兜底容错，${C.name}可以在保护下安心拉扯输出`,
+                  { carry: C.name, protector: P.name, recipient: C.name },
+                )
+              }
               break
             }
           }
@@ -237,17 +251,17 @@ export function createSynergyEngine({ synergy, heroes, macro = null }) {
           }
         }
 
-        // 掩护推进：peel2 的保人位 + 带位移的持续输出/点塔核心（元流之子辅助+狄仁杰这类）。
-        // 只补 peel==2 的缝：peel>=3 已由封挡接输出覆盖、mobility<=1 已由保护链覆盖，
-        // 这里专抓「有位移所以不算站桩保护、但保人位又不够强到封挡」的保推进搭配。
+        // 掩护推进：peel2 的保人位 + 高机动持续输出/点塔核心（孙膑/元流辅助+狄仁杰这类）。
+        // 只描述真实的保排/拉扯/点塔机制，不虚构封挡飞行物或位移技能。
         for (const [P, C] of [[A, B], [B, A]]) {
           if (P.t.peel === 2 && C.m.siege >= 3 && C.m.dps >= 3 && C.t.mobility >= 2) {
+            const pVerb = PROJECTILE_BLOCK_IDS.has(P.id) ? '提供封挡与掩护' : '提供保排与功能掩护'
             push(
               '掩护推进',
               'conditional',
               P,
               C,
-              `${P.name}提供封挡与护盾，${C.name}带位移且持续输出/点塔能力强，可以在掩护下安全推进磨塔`,
+              `${P.name}${pVerb}，${C.name}具备机动拉扯与持续点塔能力，可以在掩护下安全推进磨塔`,
               { recipient: C.name, protector: P.name },
             )
             break
@@ -255,7 +269,12 @@ export function createSynergyEngine({ synergy, heroes, macro = null }) {
         }
       }
     }
-    // 同一套「跟进位」被多个先手触发时只保留一条，避免列出三条近义结论
+    // 同一套「跟进位」被多个先手触发时优先保留强协同（strong > conditional），同级按固定英雄名排序，确保严格排列不变
+    derived.sort((a, b) => {
+      const tierDiff = (a.tier === 'strong' ? 0 : 1) - (b.tier === 'strong' ? 0 : 1)
+      if (tierDiff !== 0) return tierDiff
+      return a.heroes.join('+').localeCompare(b.heroes.join('+'))
+    })
     const seenRecipient = new Set()
     return derived.filter((combo) => {
       if (!combo.recipient) return true
@@ -269,7 +288,7 @@ export function createSynergyEngine({ synergy, heroes, macro = null }) {
   }
 
   function detectCombos(picks) {
-    const ids = picks.map(Number)
+    const ids = picks.map(Number).sort((a, b) => a - b)
     const hits = []
     for (let i = 0; i < ids.length; i += 1) {
       for (let j = i + 1; j < ids.length; j += 1) {
@@ -279,6 +298,7 @@ export function createSynergyEngine({ synergy, heroes, macro = null }) {
             name: combo.name,
             tier: combo.tier,
             heroes: combo.ids.map(nameOf),
+            heroIds: combo.ids.map(Number),
             mechanism: combo.mechanism,
             need: combo.need || '',
             source: 'explicit',
@@ -315,7 +335,12 @@ export function createSynergyEngine({ synergy, heroes, macro = null }) {
         const kind = inferKind(combo)
         return { ...combo, kind, strength: (combo.tier === 'strong' ? 60 : 30) + (KIND_BONUS[kind] ?? 0) }
       })
-      .sort((a, b) => b.strength - a.strength)
+      .sort((a, b) =>
+        b.strength - a.strength
+        || (a.source === 'explicit' ? 0 : 1) - (b.source === 'explicit' ? 0 : 1)
+        || a.name.localeCompare(b.name)
+        || a.heroes.join('+').localeCompare(b.heroes.join('+')),
+      )
   }
 
   // 本方选到的英雄，其强组合的搭档被对方 Ban 掉 —— 保护链/开团链被提前拆解
@@ -368,7 +393,19 @@ export function createSynergyEngine({ synergy, heroes, macro = null }) {
     const countAtLeast = (key, threshold) => list.filter((item) => item.traits[key] >= threshold).length
 
     const damageMix = { phys: 0, magic: 0, true: 0, mixed: 0 }
-    for (const item of list) damageMix[item.traits.damage] += 1
+    const carryDamageMix = { phys: 0, magic: 0, true: 0, mixed: 0 }
+    for (const item of list) {
+      damageMix[item.traits.damage] += 1
+      const hero = heroMap.get(item.id)
+      const isPureRoamSupport =
+        Number(hero?.laneIds?.[0]) === 5
+        && (item.macro?.dps ?? 0) <= 1
+        && item.traits.burst <= 1
+        && item.traits.poke <= 1
+      if (!isPureRoamSupport) {
+        carryDamageMix[item.traits.damage] += 1
+      }
+    }
 
     const phaseCount = { early: 0, mid: 0, late: 0 }
     for (const item of list) phaseCount[item.traits.phase] += 1
@@ -409,6 +446,7 @@ export function createSynergyEngine({ synergy, heroes, macro = null }) {
       mobilityAvg: list.length ? Number((sum('mobility') / list.length).toFixed(2)) : 0,
       controlScore: sum('control'),
       damageMix,
+      carryDamageMix,
       phaseCount,
       // macro 缺失时为 null，路径判定据此降级而不是拿 0 当真实值
       waveclear: macroSum('waveclear'),
@@ -470,11 +508,13 @@ export function createSynergyEngine({ synergy, heroes, macro = null }) {
       push('weak', '缺乏保人手段', '全队没有保人型英雄，后排完全依赖自身走位')
     }
 
-    const damageEntries = Object.entries(structure.damageMix).filter(([, count]) => count > 0)
-    const topDamage = damageEntries.sort((a, b) => b[1] - a[1])[0]
-    if (topDamage && topDamage[1] >= 4) {
-      const label = { phys: '物理', magic: '法术', true: '真实', mixed: '混合' }[topDamage[0]]
-      push('weak', '伤害类型单一', `5 人中有 ${topDamage[1]} 人主打${label}伤害，对手针对性出防装的收益极高`)
+    // 与体系闭环（composition.damageCheck）、团战轴 100% 同口径：基于有效输出位 carryDamageMix
+    const effMix = structure.carryDamageMix || structure.damageMix
+    const damageEntries = Object.entries(effMix).filter(([, count]) => count > 0).sort((a, b) => b[1] - a[1])
+    const topDamage = damageEntries[0]
+    if (damageEntries.length < 2 || (topDamage && topDamage[1] >= 4)) {
+      const label = { phys: '物理', magic: '法术', true: '真实', mixed: '混合' }[topDamage?.[0] || 'phys']
+      push('weak', '伤害类型单一', `有效输出位中有 ${topDamage?.[1] || 0} 人主打${label}伤害，对手针对性出防装的收益极高`)
     } else if (damageEntries.length >= 3) {
       push('strong', '伤害类型分散', '物理、法术等伤害混合，对手难以用单一防装应对')
     }

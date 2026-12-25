@@ -24,7 +24,7 @@ const engine = createSynergyEngine({ synergy, heroes, macro })!
 const metaModel = createMetaModel({ stats: read('kpl-stats.json'), heroes })!
 
 const BLUE = [525, 581, 545, 537, 138] // 鲁班大师/元流之子(坦克)/莱西奥/司空震/王维
-const RED = [312, 114, 128, 174, 193] // 沈梦溪/刘禅/曹操/虞姬/铠
+const RED = [312, 105, 128, 174, 193] // 沈梦溪/廉颇/曹操/虞姬/铠（4物理输出/战坦+1法，无纯辅助豁免）
 
 const blueTeam = engine.analyzeTeam(BLUE, [])
 const redTeam = engine.analyzeTeam(RED, [])
@@ -165,9 +165,9 @@ describe('胜利路径', () => {
     expect(judged.missing).toContain('胜利路径')
   })
 
-  it('推进路径按对方清线差判封死：对方清线高出 2 点以上就推不动', () => {
-    const own = { structure: structure({ waveclear: 10, siege: 8 }), combos: [] }
-    const opp = { structure: structure({ waveclear: 12 }) }
+  it('推进路径按归一化清线压制判封死：对方超高清线压制推进时推不动', () => {
+    const own = { structure: structure({ waveclear: 9, siege: 7 }), combos: [] }
+    const opp = { structure: structure({ waveclear: 14 }) }
     const paths = judgeWinPaths(own.structure, opp.structure)!
     expect(paths.paths.find((item) => item.key === 'siege')!.status).toBe('blocked')
   })
@@ -181,7 +181,7 @@ describe('胜利路径', () => {
 })
 
 describe('两侧对比', () => {
-  it('这一局体系差 3 个环节，提示跟随蓝方', () => {
+  it('这一局体系差 3 个环节，提示蓝方结构更完整', () => {
     const result = compareComposition(
       judgeComposition(blueTeam, redTeam),
       judgeComposition(redTeam, blueTeam),
@@ -189,7 +189,7 @@ describe('两侧对比', () => {
     expect(result.gap).toBe(3)
     expect(result.hint.active).toBe(true)
     expect(result.hint.side).toBe('blue')
-    expect(result.hint.text).toContain('体系优先')
+    expect(result.hint.text).toContain('结构更完整')
   })
 
   it('路径质量单独给出结论：蓝方 2 分对红方 2 分，判相当', () => {

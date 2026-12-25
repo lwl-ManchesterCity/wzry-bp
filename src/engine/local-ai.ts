@@ -104,9 +104,29 @@ export function runLocalCoachTurn(
   coachId = 'builtin',
 ): AiDraftResult | null {
   const coach = coachRegistry.get(coachId)
-  const raw = coach.decide(draftState)
-  const availableSet = new Set((draftState.available || []).map(Number))
-  return normalizeCoachDecision(raw, availableSet, heroMap) as AiDraftResult | null
+  // 私有合法集合：先快照再传入副本，防止教练篡改 available 污染校验
+  const legalList = (draftState.available || []).map(Number)
+  const legalSet = new Set(legalList)
+  const side = draftState.side as 'blue' | 'red' | undefined
+  const rawGame = draftState.currentGame as { number?: number; isPeak?: boolean; actions?: Array<Record<string, unknown>> } | undefined
+  const isPeak = Boolean(rawGame?.isPeak)
+  // BO7 巅峰对决盲选隔离：无论哪个教练都只能看到己方已选动作
+  const visibleActions = (rawGame?.actions || [])
+    .filter((a) => !isPeak || !side || a?.side === side)
+    .map((a) => ({ ...a }))
+  const rawPrev = (draftState.previousGames as Array<{ number?: number; isPeak?: boolean; actions?: Array<Record<string, unknown>> }> | undefined) || []
+  const safeState = {
+    ...draftState,
+    settings: draftState.settings ? { ...(draftState.settings as Record<string, unknown>) } : undefined,
+    currentGame: rawGame ? { ...rawGame, actions: visibleActions } : undefined,
+    previousGames: rawPrev.map((g) => ({
+      ...g,
+      actions: (g?.actions || []).map((a) => ({ ...a })),
+    })),
+    available: [...legalList],
+  }
+  const raw = coach.decide(safeState)
+  return normalizeCoachDecision(raw, legalSet, heroMap) as AiDraftResult | null
 }
 
 export function runLocalReview(snapshot: SeriesSnapshot): {

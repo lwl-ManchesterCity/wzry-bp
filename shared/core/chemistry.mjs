@@ -12,8 +12,8 @@
  */
 
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
-/** KPL 赛场具备合法中路摇摆能力的游走英雄（大乔 191 / 孙膑 118 / 少司缘 582） */
-const FLEX_MID_ROAM_IDS = new Set([191, 118, 582])
+/** KPL 赛场具备合法中路摇摆能力的游走英雄（大乔 191 / 孙膑 118 / 少司缘 577） */
+const FLEX_MID_ROAM_IDS = new Set([191, 118, 577])
 
 function traitsOf(synergy, id) {
   const raw = synergy?.traits?.[String(id)]
@@ -58,7 +58,7 @@ export function inferReach(hero, t, m) {
   return 1
 }
 
-function profileSide(picks, heroMap, synergy, macro) {
+function profileSide(picks, heroMap, synergy, macro, assignedLanes = null) {
   const members = picks.map((id) => {
     const hero = heroMap.get(Number(id))
     const t = traitsOf(synergy, id)
@@ -120,26 +120,32 @@ function profileSide(picks, heroMap, synergy, macro) {
   }
 
   // 非体系双游走重叠检测（防止东皇+张飞、东皇+牛魔等双纯辅靠高坦度/保人白嫖高分）
+  // 合法大乔/孙膑/少司缘中路摇摆：若已知实际分路，必须由摇摆辅实际落位中路（lane 3）才触发豁免
   const primaryRoams = members.filter((x) => Number(x.hero?.laneIds?.[0]) === 5)
   const hasPrimaryMid = members.some((x) => Number(x.hero?.laneIds?.[0]) === 3)
-  const hasFlexMidRoam = primaryRoams.some((x) => FLEX_MID_ROAM_IDS.has(x.id))
+  const midHeroId = assignedLanes ? Number(assignedLanes[3]) : null
+  const isLegalFlexMid = midHeroId
+    ? FLEX_MID_ROAM_IDS.has(midHeroId)
+    : (!hasPrimaryMid && primaryRoams.some((x) => FLEX_MID_ROAM_IDS.has(x.id)))
   let roamPenalty = 0
   let roamWarning = ''
   if (primaryRoams.length >= 2) {
     const roamNames = primaryRoams.map((x) => x.name).join('、')
-    if (primaryRoams.length === 2 && hasPrimaryMid && hasFlexMidRoam) {
-      roamPenalty = -1.6
-      roamWarning = `双辅功能体系（${roamNames}）较吃运营配合，前中期边野伤害厚度略紧`
+    if (primaryRoams.length === 2 && isLegalFlexMid) {
+      roamPenalty = -1.2
+      roamWarning = `双辅摇摆体系（${roamNames}）较吃运营配合，前中期边野伤害厚度略紧`
+    } else if (primaryRoams.length >= 3) {
+      roamPenalty = -4.8 - (primaryRoams.length - 2) * 3.0
+      roamWarning = `${primaryRoams.length}游走严重重叠（${roamNames}），边中线权与团队输出严重匮乏`
     } else {
-      roamPenalty = -4.8 - Math.max(0, primaryRoams.length - 2) * 3.0
+      roamPenalty = -4.8
       roamWarning = `非体系双游走重叠（${roamNames}），边/中路对线清线与中后期输出厚度不足`
     }
     economyScore = Number((economyScore + roamPenalty).toFixed(1))
-    if (roamPenalty <= -3 && economyStatus === 'smooth') {
-      economyStatus = 'tight'
-    }
     if (roamPenalty <= -3) {
-      economyNote = economyNote ? `${economyNote}；${roamWarning}` : roamWarning
+      economyStatus = primaryRoams.length >= 3 ? 'conflict' : 'tight'
+      // 3 游走或重罚双游走不再拼接「经济结构合理」，避免文案自相矛盾
+      economyNote = roamWarning
     }
   }
 
@@ -202,9 +208,9 @@ function directionalStylePressure(atk, def) {
 }
 
 export function createChemistryEngine({ heroMap, synergy, macro }) {
-  function analyze(bluePicks, redPicks) {
-    const blue = profileSide(bluePicks, heroMap, synergy, macro)
-    const red = profileSide(redPicks, heroMap, synergy, macro)
+  function analyze(bluePicks, redPicks, opts = {}) {
+    const blue = profileSide(bluePicks, heroMap, synergy, macro, opts?.blueLanes || null)
+    const red = profileSide(redPicks, heroMap, synergy, macro, opts?.redLanes || null)
 
     // 1. 手长差与风筝压制（强告警 + 连续射程拉扯梯度）
     let kiteEdge = 0
@@ -232,19 +238,20 @@ export function createChemistryEngine({ heroMap, synergy, macro }) {
       kiteWinner = 'red'
       kiteNote = `手长差明显（${red.longRangeCount} 长手 vs ${blue.meleeCount} 近战），短手阵容正面摸不到人容易被持续风筝消耗`
     } else {
-      // 连续射程拉扯微差：结合平均手长差、消耗差与对手强开突进抵消
+      // 连续射程拉扯微差：先算综合射程消耗差，按正负严格对称选取被压制方突进抵消，确保蓝红互换 100% 反对称
       const reachGap = blue.avgReach - red.avgReach
       const pokeGap = (blue.pokeSum - red.pokeSum) / 10
-      const shorterDive = reachGap >= 0
-        ? (red.hardEngage * 0.35 + red.flankSum * 0.08)
-        : (blue.hardEngage * 0.35 + blue.flankSum * 0.08)
-      const rawKite = (reachGap * 2.1 + pokeGap * 1.4) * clamp(1.15 - shorterDive * 0.25, 0.35, 1.15)
+      const rawBase = reachGap * 2.1 + pokeGap * 1.4
+      const blueDive = blue.hardEngage * 0.35 + blue.flankSum * 0.08
+      const redDive = red.hardEngage * 0.35 + red.flankSum * 0.08
+      const shorterDive = rawBase > 0 ? redDive : rawBase < 0 ? blueDive : (blueDive + redDive) / 2
+      const rawKite = rawBase * clamp(1.15 - shorterDive * 0.25, 0.35, 1.15)
       kiteEdge = Number(clamp(rawKite, -2.4, 2.4).toFixed(2))
       if (Math.abs(kiteEdge) >= 1.7) {
         kiteWinner = kiteEdge > 0 ? 'blue' : 'red'
         kiteNote = kiteEdge > 0
           ? `远程射程与消耗占优（均手长 ${blue.avgReach.toFixed(1)} vs ${red.avgReach.toFixed(1)}），正面拉扯期更容易先手磨血`
-          : `对手远程射程与消耗占优（均手长 ${red.avgReach.toFixed(1)} vs ${blue.avgReach.toFixed(1)}），正面拉扯期易被先手消耗`
+          : `远程射程与消耗占优（均手长 ${red.avgReach.toFixed(1)} vs ${blue.avgReach.toFixed(1)}），正面拉扯期更容易先手磨血`
       }
     }
 
@@ -257,27 +264,24 @@ export function createChemistryEngine({ heroMap, synergy, macro }) {
     const tempoDiff = Number((bOnR.tempoScore - rOnB.tempoScore).toFixed(2))
     const styleDiff = Number(clamp(diveDiff + tankDiff + siegeDiff + tempoDiff, -6.5, 6.5).toFixed(2))
 
+    // 所有风格相克描述统一站在占优方（winner）视角，确保卡片标题「XX风格相克占优」与正文视角一致
     const styleNotes = []
     const candidates = [
       {
         diff: diveDiff,
-        blueText: '强开冲阵切入能力压制对手偏脆后排，团战先手开团收益显著',
-        redText: '对手冲阵切入威胁较大，己方后排站位与保排容错面临高压',
+        text: '强开冲阵切入能力压制对手偏脆后排，团战先手开团收益显著',
       },
       {
         diff: tankDiff,
-        blueText: '前排坦度与回复形成结构优势，对手持续输出/破坦手段偏缺，拉长团战有利',
-        redText: '对手前排坦度与续航较厚，己方缺少足够持续输出或真伤破坦点',
+        text: '前排坦度与回复形成结构优势，对手持续输出/破坦手段偏缺，拉长团战有利',
       },
       {
         diff: siegeDiff,
-        blueText: '远程消耗与推进压制力强，对手清线与反开手段不足以化解兵线磨塔',
-        redText: '对手消耗推塔压制力较强，己方守塔清线与强开反打压力偏大',
+        text: '远程消耗与推进压制力强，对手清线与反开手段不足以化解兵线磨塔',
       },
       {
         diff: tempoDiff,
-        blueText: '前期节奏与线权强势，可趁对手后期核心尚未成型前抢占野区与中立资源',
-        redText: '对手前期提速能力更强，需稳住前 8 分钟防守发育避免被提前滚雪球',
+        text: '前期节奏与线权强势，可趁对手后期核心尚未成型前抢占野区与中立资源',
       },
     ].sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff))
 
@@ -286,7 +290,7 @@ export function createChemistryEngine({ heroMap, synergy, macro }) {
         styleNotes.push({
           winner: item.diff > 0 ? 'blue' : 'red',
           edge: Number(Math.abs(item.diff).toFixed(1)),
-          detail: item.diff > 0 ? item.blueText : item.redText,
+          detail: item.text,
         })
       }
     }

@@ -367,7 +367,7 @@ onUnmounted(() => {
 
             <section class="verdict-card">
               <div class="verdict-topline">
-                <span><Swords :size="15" />综合阵容判断</span>
+                <span><Swords :size="15" />阵容评估胜率</span>
                 <span>置信度：{{ review.verdict.confidence }}<template v-if="responseModel"> · {{ responseModel }}</template></span>
               </div>
               <div class="verdict-main">

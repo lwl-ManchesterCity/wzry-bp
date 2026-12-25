@@ -40,7 +40,10 @@ export function laneFit(hero, lane) {
  * @returns {Record<number, number>} laneId -> heroId
  */
 export function solveLineup(heroes, fixed = {}) {
-  const list = (Array.isArray(heroes) ? heroes : []).filter((hero) => hero && hero.id !== undefined)
+  const list = (Array.isArray(heroes) ? heroes : [])
+    .filter((hero) => hero && hero.id !== undefined)
+    .slice()
+    .sort((a, b) => Number(a.id) - Number(b.id))
   const taken = new Map()
   const placed = new Set()
 

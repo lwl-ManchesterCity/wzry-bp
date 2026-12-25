@@ -18,6 +18,8 @@ import { createMetaModel } from '../shared/core/meta-strength.mjs'
 import { createCounterEngine } from '../shared/core/counters.mjs'
 import { createChemistryEngine } from '../shared/core/chemistry.mjs'
 import { createLocalReviewEngine } from '../shared/core/local-review.mjs'
+import { solveLineup } from '../shared/lanes.mjs'
+import { runLocalCoachTurn } from '../src/engine/local-ai'
 
 const dataDir = path.resolve(process.cwd(), 'src/data')
 const load = (name: string) => JSON.parse(readFileSync(path.join(dataDir, name), 'utf8'))
@@ -324,5 +326,216 @@ describe('Golden Benchmark · 裁判引擎黄金基准校准', () => {
     expect(turnTitles).toContain('一楼强势首抢')
     expect(turnTitles).toContain('漏禁反制转折')
     expect(bpRes.synergyBasis.bpStrategy.keyTurns.every((t: any) => !/^[BR]\d/.test(t.step))).toBe(true)
+  })
+
+  it('16. 独立审计 P0/P1 核心不变量回归：同手长换边严格互补、镜像倒序 50:50、大乔中路豁免、巅峰盲选无转折、pickGroup 废 Ban', () => {
+    // P0-01：同手长不同消耗阵容蓝红互换必须严格反对称
+    const a = ['钟无艳', '裴擒虎', '墨子', '苍', '张飞']
+    const b = ['项羽', '盘古', '嫦娥', '卢雅那', '东皇太一']
+    const ab = evalMatch(a, b)
+    const ba = evalMatch(b, a)
+    expect(ab.review.verdict.blueWinRate + ba.review.verdict.blueWinRate).toBe(100)
+    expect(ab.synergyBasis.chemistry.kiteEdge + ba.synergyBasis.chemistry.kiteEdge).toBeCloseTo(0, 5)
+
+    // P0-02：完全相同的镜像阵容，颠倒录入顺序仍严格 50:50 且闭环完全一致
+    const mirror = ['程咬金', '心魔六耳', '杨玉环', '后羿', '明世隐']
+    const mirRes = evalMatch(mirror, [...mirror].reverse())
+    expect(mirRes.review.verdict.blueWinRate).toBe(50)
+    expect(mirRes.synergyBasis.closure.blue.passed).toBe(mirRes.synergyBasis.closure.red.passed)
+
+    // P1-08：大乔中路 + 张飞游走为合法摇摆体系，不再吃 -4.8 重罚
+    const daQiaoMid = evalMatch(
+      ['曹操', '赵云', '大乔', '艾琳', '张飞'],
+      ['狂铁', '镜', '姜子牙', '戈娅', '太乙真人'],
+    )
+    expect(daQiaoMid.synergyBasis.chemistry.blue.roamPenalty).toBeGreaterThan(-2)
+
+    // P1-09：蔡文姬保排不得生成「正面封挡飞行物」描述
+    const caiWenJi = evalMatch(
+      ['夏侯惇', '镜', '沈梦溪', '艾琳', '蔡文姬'],
+      ['狂铁', '澜', '海月', '戈娅', '张飞'],
+    )
+    expect(caiWenJi.synergyBasis.blue.combos.some((c: any) => c.mechanism?.includes('封挡飞行物'))).toBe(false)
+
+    // P1-11：BO7 巅峰对决盲选不生成首抢/后手/漏禁转折，也不评估未来池耗
+    const peakActions = [
+      ...['夏侯惇', '镜', '沈梦溪', '百里守约', '张飞'].map((n) => ({ side: 'blue', type: 'pick', heroId: idOf(n) })),
+      ...['狂铁', '澜', '海月', '戈娅', '盾山'].map((n) => ({ side: 'red', type: 'pick', heroId: idOf(n) })),
+    ]
+    const peakRes = judge.review({
+      blueName: '蓝方',
+      redName: '红方',
+      currentGame: { number: 7, isPeak: true, actions: peakActions },
+      previousGames: [],
+      settings: { format: 7, mode: 'global', ruleset: 'kpl2026' },
+    })
+    expect(peakRes.synergyBasis.bpStrategy.keyTurns).toEqual([])
+    expect(peakRes.synergyBasis.bpStrategy.poolNote).toBe('')
+
+    // P1-12：全局 BP 红方 G1 已用元流之子(坦克)，G2 蓝方 Ban 元流之子(辅助) 应判定为废 Ban
+    const prevYuanLiu = {
+      number: 1,
+      isPeak: false,
+      actions: [
+        ...['司空震', '镜', '沈梦溪', '敖隐', '鲁班大师'].map((n) => ({ side: 'blue', type: 'pick', heroId: idOf(n) })),
+        ...['元流之子(坦克)', '赵云', '海月', '公孙离', '张飞'].map((n) => ({ side: 'red', type: 'pick', heroId: idOf(n) })),
+      ],
+    }
+    const g2YuanLiu = judge.review({
+      blueName: '蓝方',
+      redName: '红方',
+      currentGame: {
+        number: 2,
+        isPeak: false,
+        actions: [
+          { side: 'blue', type: 'ban', heroId: idOf('元流之子(辅助)') },
+          { side: 'red', type: 'ban', heroId: idOf('伽罗') },
+          ...['曹操', '大司命', '王昭君', '艾琳', '牛魔'].map((n) => ({ side: 'blue', type: 'pick', heroId: idOf(n) })),
+          ...['廉颇', '澜', '不知火舞', '孙尚香', '朵莉亚'].map((n) => ({ side: 'red', type: 'pick', heroId: idOf(n) })),
+        ],
+      },
+      previousGames: [prevYuanLiu],
+      settings: { format: 5, mode: 'global', ruleset: 'kpl2026' },
+    })
+    expect(g2YuanLiu.synergyBasis.bpStrategy.blue.bans.wastedCount).toBe(1)
+  })
+
+  it('17. 二审 P0/P1 全链路回归：网页分路一致、巅峰盲选隔离、伤害口径统一、张飞中路不豁免、同局元流废 Ban', () => {
+    // P0-01：网页 solveLineup 与输入顺序无关，BO7 镜像倒序严格一致
+    const mirrorHeroes = ['海诺', '后羿', '金蝉', '露娜', '张良'].map((n) => heroMap.get(idOf(n)))
+    expect(solveLineup(mirrorHeroes)).toEqual(solveLineup([...mirrorHeroes].reverse()))
+
+    // P0-02：网页 runLocalCoachTurn 在 BO7 巅峰对决下严格隔离对手暗选，改变对手暗选不影响 AI 决策
+    const allIds = heroes.map((h: any) => h.id)
+    const peakTurnA = runLocalCoachTurn({
+      settings: { mode: 'global', format: 7, ruleset: 'kpl2026', opponent: 'ai', humanSide: 'blue' },
+      currentGame: {
+        number: 7,
+        isPeak: true,
+        actions: ['夏侯惇', '镜', '沈梦溪', '百里守约', '张飞'].map((n) => ({ side: 'blue', type: 'pick', heroId: idOf(n) })),
+      },
+      previousGames: [],
+      available: allIds,
+      side: 'red',
+      type: 'pick',
+      seed: '20261225',
+      seriesIndex: 0,
+    }, 'builtin')
+    const peakTurnB = runLocalCoachTurn({
+      settings: { mode: 'global', format: 7, ruleset: 'kpl2026', opponent: 'ai', humanSide: 'blue' },
+      currentGame: {
+        number: 7,
+        isPeak: true,
+        actions: ['刘邦', '孙悟空', '干将莫邪', '李元芳', '张飞'].map((n) => ({ side: 'blue', type: 'pick', heroId: idOf(n) })),
+      },
+      previousGames: [],
+      available: allIds,
+      side: 'red',
+      type: 'pick',
+      seed: '20261225',
+      seriesIndex: 0,
+    }, 'builtin')
+    expect(peakTurnA?.heroId).toBe(peakTurnB?.heroId)
+
+    // P1-02：伤害闭环通过时，团战轴与阵容弱点绝不同时出现「伤害类型单一」
+    const invade = evalMatch(
+      ['夏侯惇', '裴擒虎', '沈梦溪', '公孙离', '盾山'],
+      ['吕布', '露娜', '女娲', '伽罗', '太乙真人'],
+    )
+    expect(invade.synergyBasis.closure.blue.checks.find((c: any) => c.key === 'damage').ok).toBe(true)
+    expect(invade.review.blue.weaknesses.some((w: string) => w.includes('伤害类型单一'))).toBe(false)
+    expect((invade.synergyBasis.axes.teamfight.blueShape || []).some((s: string) => s.includes('伤害类型集中'))).toBe(false)
+
+    // P1-06：手动将张飞放到中路、大乔放到游走，不再触发大乔中路摇摆豁免
+    const bIds = ['曹操', '赵云', '大乔', '艾琳', '张飞'].map(idOf)
+    const rIds = ['狂铁', '镜', '姜子牙', '戈娅', '太乙真人'].map(idOf)
+    const zfMid = judge.review({
+      blueName: '蓝方',
+      redName: '红方',
+      currentGame: {
+        number: 1,
+        isPeak: false,
+        actions: [
+          ...bIds.map((heroId) => ({ side: 'blue', type: 'pick', heroId })),
+          ...rIds.map((heroId) => ({ side: 'red', type: 'pick', heroId })),
+        ],
+      },
+      settings: { format: 1, mode: 'single', ruleset: 'kpl2026' },
+      lineups: {
+        blue: { [bIds[0]]: 1, [bIds[1]]: 2, [bIds[4]]: 3, [bIds[3]]: 4, [bIds[2]]: 5 },
+      },
+    })
+    expect(zfMid.synergyBasis.chemistry.blue.roamPenalty).toBeLessThanOrEqual(-4)
+
+    // P1-08：同局已选元流之子(坦克)后再禁元流之子(辅助) 判定为废 Ban
+    const sameGameActions = [
+      { side: 'blue', type: 'pick', heroId: idOf('元流之子(坦克)') },
+      { side: 'red', type: 'pick', heroId: idOf('曹操') },
+      { side: 'blue', type: 'ban', heroId: idOf('元流之子(辅助)') },
+      { side: 'red', type: 'ban', heroId: idOf('盾山') },
+      ...['镜', '沈梦溪', '敖隐', '张飞'].map((n) => ({ side: 'blue', type: 'pick', heroId: idOf(n) })),
+      ...['赵云', '海月', '戈娅', '牛魔'].map((n) => ({ side: 'red', type: 'pick', heroId: idOf(n) })),
+    ]
+    const sameGameRes = judge.review({
+      blueName: '甲',
+      redName: '乙',
+      currentGame: { number: 1, isPeak: false, actions: sameGameActions },
+      settings: { format: 5, mode: 'global', ruleset: 'kpl2026' },
+    })
+    expect(sameGameRes.synergyBasis.bpStrategy.blue.bans.wastedCount).toBe(1)
+    expect(sameGameRes.synergyBasis.bpStrategy.banNote).toContain('本局同组已锁定')
+    expect(sameGameRes.synergyBasis.bpStrategy.banNote).not.toContain('对手全局已用')
+  })
+
+  it('18. 三审封板专项回归：推荐打法零矛盾、大乔老夫子分带解耦、系列赛池耗与多人错位约束', () => {
+    // 复现案例 A：正面团战开放时，绝不可出现「三条进攻路径均受限」或「避开正面硬碰硬」
+    const openTf = evalMatch(
+      ['钟无艳', '兰陵王', '姜子牙', '百里守约', '苏烈'],
+      ['李信', '赵怀真', '西施', '虞姬', '明世隐'],
+    )
+    expect(openTf.synergyBasis.closure.blue.paths.paths.find((p: any) => p.key === 'teamfight').status).toBe('open')
+    expect(openTf.review.blue.gameplan.some((g: string) => g.includes('三条进攻路径均受限') || g.includes('避开纯正面'))).toBe(false)
+
+    // 复现案例 B：三路全封死时，keyTiming 不得写「正面接管团战」，gameplan 不得写「在关键资源团果断提速施压」
+    const allDead = evalMatch(
+      ['钟无艳', '阿轲', '武则天', '蒙犽', '瑶'],
+      ['影', '曜', '女娲', '苍', '空空儿'],
+    )
+    expect(allDead.synergyBasis.closure.red.paths.usable).toBe(0)
+    expect(allDead.review.red.keyTiming).not.toContain('正面接管团战')
+    expect(allDead.review.red.gameplan.some((g: string) => g.includes('资源团果断提速施压'))).toBe(false)
+
+    // 大乔 + 老夫子 + 裴擒虎 + 王昭君 + 公孙离（机动均值 1.8，3 分带点）面对单保排张飞，分带路径保持 contested 而非全封
+    const dqSplit = evalMatch(
+      ['老夫子', '裴擒虎', '王昭君', '公孙离', '大乔'],
+      ['关羽', '镜', '海月', '敖隐', '张飞'],
+    )
+    expect(dqSplit.synergyBasis.closure.blue.paths.paths.find((p: any) => p.key === 'pick').status).toBe('contested')
+    expect(dqSplit.synergyBasis.closure.blue.paths.usable).toBeGreaterThanOrEqual(1)
+
+    // 系列赛累计 5 vs 4（蓝方累计多耗 1 名王牌），本局蓝 0 vs 红 4 时不得误写「蓝方保留了更多后程底牌」
+    const prevPoolGame = {
+      number: 1,
+      isPeak: false,
+      actions: [
+        ...['曹操', '镜', '海月', '敖隐', '鲁班大师'].map((n) => ({ side: 'blue', type: 'pick', heroId: idOf(n) })),
+        ...['亚瑟', '典韦', '妲己', '后羿', '蔡文姬'].map((n) => ({ side: 'red', type: 'pick', heroId: idOf(n) })),
+      ],
+    }
+    const g2Pool = judge.review({
+      blueName: '蓝方',
+      redName: '红方',
+      currentGame: {
+        number: 2,
+        isPeak: false,
+        actions: [
+          ...['亚瑟', '典韦', '妲己', '后羿', '蔡文姬'].map((n) => ({ side: 'blue', type: 'pick', heroId: idOf(n) })),
+          ...['夏侯惇', '裴擒虎', '沈梦溪', '戈娅', '蔡文姬'].map((n) => ({ side: 'red', type: 'pick', heroId: idOf(n) })),
+        ],
+      },
+      previousGames: [prevPoolGame],
+      settings: { format: 5, mode: 'global', ruleset: 'kpl2026' },
+    })
+    expect(g2Pool.synergyBasis.bpStrategy.poolNote).not.toContain('保留了更多后程底牌')
   })
 })

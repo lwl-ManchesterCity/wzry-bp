@@ -30,7 +30,7 @@ const GLOBAL_ROAM_IDS = new Set([
   136, // 武则天（全图支援大招）
   118, // 孙膑（群体加速转线）
   312, // 沈梦溪（高移速半图大招支援）
-  564, // 姬小满 / 哪吒等
+  188, // 大禹（跨鼎传送支援）
 ])
 
 function baseOf(synergy, heroId) {
@@ -105,15 +105,24 @@ function teamfightShape(list) {
     value -= 6
     notes.push('没有站得住的承伤点')
   }
-  // 伤害类型集中到 4 人以上，对面一件物抗/法抗装就能同时针对整队
-  const mix = list.reduce((acc, x) => {
+  // 有效输出位伤害口径（与 synergy.carryDamageMix / composition 闭环完全统一）：
+  // 排除低输出的纯游走辅助，避免带 1 名纯物理/法术硬辅导致双 C 混伤阵容被误判「伤害单一」
+  const carryList = list.filter((x) => !(
+    Number(x.laneIds?.[0]) === 5
+    && (x.m?.dps ?? 0) <= 1
+    && x.t.burst <= 1
+    && x.t.poke <= 1
+  ))
+  const mix = carryList.reduce((acc, x) => {
     acc[x.t.damage] = (acc[x.t.damage] || 0) + 1
     return acc
   }, {})
-  const dominant = Object.entries(mix).sort((a, b) => b[1] - a[1])[0]
-  if (dominant && dominant[1] >= 4) {
+  const dmgEntries = Object.entries(mix).filter(([, c]) => c > 0).sort((a, b) => b[1] - a[1])
+  const dominant = dmgEntries[0]
+  if (dmgEntries.length < 2 || (dominant && dominant[1] >= 4)) {
     value -= 6
-    notes.push(`伤害类型集中在${dominant[0] === 'phys' ? '物理' : dominant[0] === 'magic' ? '法术' : '混伤'}`)
+    const label = { phys: '物理', magic: '法术', true: '真实', mixed: '混伤' }[dominant?.[0] || 'phys']
+    notes.push(`伤害类型集中在${label}`)
   }
   return { value, notes }
 }
@@ -137,7 +146,7 @@ export function createMatchupModel({ synergy, heroes, macro = null, counterEngin
    * 五个英雄五个位置一次算完，避免「先选先占路、后选无位可站」。
    */
   function assignLanes(picks, manual = null) {
-    const items = picks.map(detail).filter((x) => x.t)
+    const items = picks.map(detail).filter((x) => x.t).sort((a, b) => a.id - b.id)
     const byId = new Map(items.map((item) => [item.id, item]))
     const solved = solveLineup(items, manual || {})
     const slots = new Map()
@@ -188,7 +197,7 @@ export function createMatchupModel({ synergy, heroes, macro = null, counterEngin
   }
 
   function axisRaw(picks) {
-    const list = picks.map(detail).filter((x) => x.t && x.m)
+    const list = picks.map(detail).filter((x) => x.t && x.m).sort((a, b) => a.id - b.id)
     const out = {}
     for (const [key, fn] of Object.entries(AXIS_FORMULA)) {
       out[key] = list.reduce((sum, item) => sum + fn(item), 0)
@@ -213,9 +222,9 @@ export function createMatchupModel({ synergy, heroes, macro = null, counterEngin
       const drivers = (picks) => picks
         .map(detail)
         .filter((x) => x.t && x.m)
-        .map((x) => ({ name: x.name, value: Number(fn(x).toFixed(1)) }))
+        .map((x) => ({ id: x.id, name: x.name, value: Number(fn(x).toFixed(1)) }))
         .filter((x) => x.value > 0)
-        .sort((a, c) => c.value - a.value)
+        .sort((a, c) => c.value - a.value || a.id - c.id)
         .slice(0, 2)
         .map((x) => x.name)
       out[key] = {
@@ -256,15 +265,16 @@ export function createMatchupModel({ synergy, heroes, macro = null, counterEngin
       const bExtra = []
       const rExtra = []
       if (b && r && counterEngine) {
+        // 对线期机制克制仅计对线增量（避免与全局机制克制支柱重复完整计分）
         const laneCounter = counterEngine.analyze([b.id], [r.id])
         if (laneCounter.blueHits.length) {
-          const bonus = Math.min(8, laneCounter.blueHits.reduce((s, h) => s + (h.tier === 'hard' ? 6 : 3), 0))
-          bs += bonus
+          const bonus = Math.min(4, laneCounter.blueHits.reduce((s, h) => s + (h.tier === 'hard' ? 2.5 : 1.5), 0))
+          bs = Number((bs + bonus).toFixed(1))
           bExtra.push(`对位克制(${laneCounter.blueHits[0].tag})`)
         }
         if (laneCounter.redHits.length) {
-          const bonus = Math.min(8, laneCounter.redHits.reduce((s, h) => s + (h.tier === 'hard' ? 6 : 3), 0))
-          rs += bonus
+          const bonus = Math.min(4, laneCounter.redHits.reduce((s, h) => s + (h.tier === 'hard' ? 2.5 : 1.5), 0))
+          rs = Number((rs + bonus).toFixed(1))
           rExtra.push(`对位克制(${laneCounter.redHits[0].tag})`)
         }
       }
@@ -285,7 +295,7 @@ export function createMatchupModel({ synergy, heroes, macro = null, counterEngin
   }
 
   /** 五轴层面能直接下判断的话，供模型引用 */
-  function axisNotes(axes) {
+  function axisNotes(axes, blueName = '蓝方', redName = '红方') {
     const notes = []
     for (const key of ['lane', 'skirmish', 'rotate', 'teamfight', 'siege']) {
       const { diff, blue, red } = axes[key]
@@ -293,7 +303,7 @@ export function createMatchupModel({ synergy, heroes, macro = null, counterEngin
         notes.push(`${AXIS_LABEL[key]}接近（${blue}:${red}）`)
         continue
       }
-      const side = diff > 0 ? '蓝方' : '红方'
+      const side = diff > 0 ? blueName : redName
       notes.push(`${side}${AXIS_LABEL[key]}占优（${blue}:${red}，差 ${Math.abs(diff)}）`)
     }
     return notes

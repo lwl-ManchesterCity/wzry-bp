@@ -27,17 +27,16 @@ export function createCounterEngine({ counters, heroMap }) {
 
   function collectHits(attackers, defenders) {
     const defSet = new Set(defenders.map(Number))
-    const hits = []
-    for (const atkId of attackers.map(Number)) {
+    const rawHits = []
+    for (const atkId of [...attackers.map(Number)].sort((a, b) => a - b)) {
       const list = byIndex.get(atkId)
       if (!list) continue
       for (const rule of list) {
-        const matched = [...defSet].filter((d) => rule.againstSet.has(d))
+        const matched = [...defSet].filter((d) => rule.againstSet.has(d)).sort((a, b) => a - b)
         if (!matched.length) continue
-        // 同一克制者命中多名对手时合并为一条清晰记录，并对额外目标按 0.45 递增（避免刷爆分数）
         const base = TIER_WEIGHT[rule.tier] || 3
-        const weight = Number((base + (matched.length - 1) * base * 0.45).toFixed(1))
-        hits.push({
+        const rawWeight = Number((base + (matched.length - 1) * base * 0.45).toFixed(1))
+        rawHits.push({
           byId: atkId,
           by: nameOf(atkId),
           againstIds: matched,
@@ -45,11 +44,37 @@ export function createCounterEngine({ counters, heroMap }) {
           tier: rule.tier,
           tag: rule.tag,
           reason: rule.reason,
-          weight,
+          rawWeight,
         })
       }
     }
-    hits.sort((a, b) => b.weight - a.weight)
+    rawHits.sort((a, b) => b.rawWeight - a.rawWeight || a.byId - b.byId || a.tag.localeCompare(b.tag))
+
+    // 同目标多点克制边际递减：例如东皇+张良同时压制相同 4 名高机动目标时，
+    // 第二个压制者对已被覆盖的目标按 0.45 折算，避免重复拿满双倍分数
+    const coveredTargets = new Map()
+    const hits = rawHits.map((h) => {
+      const base = TIER_WEIGHT[h.tier] || 3
+      let eff = 0
+      h.againstIds.forEach((tid, idx) => {
+        const prev = coveredTargets.get(tid) || 0
+        const slotWeight = idx === 0 ? base : base * 0.45
+        const overlapDiscount = prev === 0 ? 1 : Math.pow(0.45, prev)
+        eff += slotWeight * overlapDiscount
+        coveredTargets.set(tid, prev + 1)
+      })
+      return {
+        byId: h.byId,
+        by: h.by,
+        againstIds: h.againstIds,
+        against: h.against,
+        tier: h.tier,
+        tag: h.tag,
+        reason: h.reason,
+        weight: Number(eff.toFixed(1)),
+      }
+    })
+    hits.sort((a, b) => b.weight - a.weight || a.byId - b.byId || a.tag.localeCompare(b.tag))
     const rawScore = hits.reduce((sum, item) => sum + item.weight, 0)
     return {
       hits,

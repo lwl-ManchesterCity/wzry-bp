@@ -121,9 +121,15 @@ describe('模型取舍的闸门 modelMenu', () => {
       expect(lastPick.offered[0].score - item.score).toBeLessThanOrEqual(MODEL_CHOICE_GAP + 1e-6)
     }
     expect(shrunkPicks).toBeGreaterThan(0)
-    // 首禁（diag-0）：更弱的禁人方案被闸门挡在外面
+    // 首禁（diag-0）：留进菜单的禁人方案与第 1 名分差均在闸门内，被挡掉的均超过闸门
     const firstBan = states[states.length - 1]
-    expect(firstBan.menu.length).toBeLessThan(firstBan.offered.length)
+    const topDrop = firstBan.offered[0].oppDrop ?? 0
+    for (const item of firstBan.menu) {
+      expect(topDrop - (item.oppDrop ?? 0)).toBeLessThanOrEqual(MODEL_CHOICE_GAP + 1e-6)
+    }
+    for (const item of firstBan.offered.slice(firstBan.menu.length)) {
+      expect(topDrop - (item.oppDrop ?? 0)).toBeGreaterThan(MODEL_CHOICE_GAP - 1e-6)
+    }
   }, 20000)
 })
 
