@@ -108,11 +108,141 @@ export function createBpStrategyEngine({ heroMap, metaModel, counterEngine = nul
     }
   }
 
+  /** 逐手关键转折点评：从完整 actions 序列提取最具影响力的 2–4 个 BP 转折点 */
+  function evalKeyTurns({ actions = [], blueSynergy, redSynergy, prevBlueSet, prevRedSet, blueName, redName, hasBans }) {
+    if (!Array.isArray(actions) || !actions.length) return []
+    const turns = []
+    const pickedBlue = []
+    const pickedRed = []
+    const bannedBlue = []
+    const bannedRed = []
+    const blueStrongCombos = (blueSynergy?.combos || []).filter((c) => c.tier === 'strong' && c.source !== 'derived')
+    const redStrongCombos = (redSynergy?.combos || []).filter((c) => c.tier === 'strong' && c.source !== 'derived')
+    const triggeredCombos = new Set()
+
+    for (let i = 0; i < actions.length; i++) {
+      const act = actions[i]
+      const heroId = Number(act?.heroId)
+      if (!heroId || !act?.side || !act?.type) continue
+      const isBlue = act.side === 'blue'
+      const sideName = isBlue ? blueName : redName
+      const oppName = isBlue ? redName : blueName
+      const heroName = nameOf(heroId)
+
+      if (act.type === 'ban') {
+        const banIdx = isBlue ? bannedBlue.length + 1 : bannedRed.length + 1
+        if (isBlue) bannedBlue.push(heroId)
+        else bannedRed.push(heroId)
+        const oppUsedSet = isBlue ? prevRedSet : prevBlueSet
+        if (oppUsedSet && oppUsedSet.has(heroId)) {
+          turns.push({
+            order: i,
+            priority: 95,
+            step: `${isBlue ? 'B' : 'R'}Ban${banIdx}`,
+            side: act.side,
+            heroName,
+            verdict: 'bad',
+            title: '全局废 Ban',
+            detail: `${sideName}第 ${banIdx} Ban 禁掉对手全局已用的「${heroName}」，白白浪费宝贵 Ban 位`,
+          })
+        }
+        continue
+      }
+
+      if (act.type === 'pick') {
+        const myPicked = isBlue ? pickedBlue : pickedRed
+        const oppPicked = isBlue ? pickedRed : pickedBlue
+        const pickIdx = myPicked.length + 1
+        const stepLabel = `${isBlue ? 'B' : 'R'}${pickIdx}`
+
+        // 1. B1 强势首抢定调
+        if (isBlue && pickIdx === 1 && metaModel) {
+          const m = metaModel.scoreOf(heroId)
+          if (m && (m.communityTier === 'T0' || (m.score !== null && m.score >= 88))) {
+            turns.push({
+              order: i,
+              priority: 72,
+              step: stepLabel,
+              side: 'blue',
+              heroName,
+              verdict: 'good',
+              title: 'B1 强势首抢',
+              detail: `${blueName}一楼直接抢下版本 ${m.communityTier || 'T0'} 王牌「${heroName}」，开局即握紧阵容主动权`,
+            })
+          }
+        }
+
+        // 2. 精准后手反制 & 对手二段漏 Ban 天敌
+        if (counterEngine && oppPicked.length > 0) {
+          const hitRes = counterEngine.analyze([heroId], oppPicked)
+          const topHit = hitRes.blueHits[0]
+          if (topHit && (topHit.tier === 'hard' || topHit.against.length >= 2)) {
+            turns.push({
+              order: i,
+              priority: topHit.tier === 'hard' ? 92 : 80,
+              step: stepLabel,
+              side: act.side,
+              heroName,
+              verdict: 'good',
+              title: '精准后手反制',
+              detail: `${sideName}在 ${stepLabel} 亮出「${heroName}」，针对${oppName}已选的 ${topHit.against.join('、')} 形成【${topHit.tag}】，直击要害`,
+            })
+            // 若发生在二段选人（pickIdx >= 4）且有 Ban 位，说明对手二段 Ban 放掉了天敌
+            if (hasBans && pickIdx >= 4 && topHit.tier === 'hard') {
+              turns.push({
+                order: i + 0.1,
+                priority: 88,
+                step: `${isBlue ? 'R' : 'B'}二段Ban`,
+                side: isBlue ? 'red' : 'blue',
+                heroName,
+                verdict: 'bad',
+                title: '二段放掉天敌',
+                detail: `${oppName}在已亮 ${topHit.against.join('、')} 的情况下二段未禁「${heroName}」，被${sideName}反手拿来天克，成为本局 BP 失分点`,
+              })
+            }
+          }
+        }
+
+        myPicked.push(heroId)
+
+        // 3. 招牌强协同成型
+        const myCombos = isBlue ? blueStrongCombos : redStrongCombos
+        for (const c of myCombos) {
+          const key = `${act.side}:${c.name}`
+          if (triggeredCombos.has(key)) continue
+          const namesInTeam = new Set(myPicked.map(nameOf))
+          if (Array.isArray(c.heroes) && c.heroes.includes(heroName) && c.heroes.every((hn) => namesInTeam.has(hn))) {
+            triggeredCombos.add(key)
+            turns.push({
+              order: i,
+              priority: 76,
+              step: stepLabel,
+              side: act.side,
+              heroName,
+              verdict: 'good',
+              title: '核心体系成型',
+              detail: `${sideName}在 ${stepLabel} 锁下「${heroName}」，正式激活「${c.name}」（${c.heroes.join(' + ')}）强协同`,
+            })
+            break
+          }
+        }
+      }
+    }
+
+    // 选出优先级最高的最多 4 条，再按 BP 时间先后排序展示
+    return turns
+      .sort((a, b) => b.priority - a.priority || a.order - b.order)
+      .slice(0, 4)
+      .sort((a, b) => a.order - b.order)
+      .map(({ step, side, heroName, verdict, title, detail }) => ({ step, side, heroName, verdict, title, detail }))
+  }
+
   function analyze({
     bluePicks,
     redPicks,
     blueBans,
     redBans,
+    actions = [],
     blueSynergy,
     redSynergy,
     previousGames = [],
@@ -177,6 +307,17 @@ export function createBpStrategyEngine({ heroMap, metaModel, counterEngine = nul
       }
     }
 
+    const keyTurns = evalKeyTurns({
+      actions,
+      blueSynergy,
+      redSynergy,
+      prevBlueSet,
+      prevRedSet,
+      blueName,
+      redName,
+      hasBans,
+    })
+
     return {
       hasBans,
       isGlobalSeries,
@@ -184,6 +325,7 @@ export function createBpStrategyEngine({ heroMap, metaModel, counterEngine = nul
       red: { bans: redBanEval, pool: redPool },
       banNote,
       poolNote,
+      keyTurns,
     }
   }
 

@@ -2733,6 +2733,59 @@ h1, h2, h3, h4 { margin: 0; }
   color: var(--text-2);
 }
 
+.phase-notes {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 8px 10px 0;
+  border-top: 1px dashed var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-3);
+}
+
+.bp-turns {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line-2);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.bp-turns-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-2);
+}
+.bp-turn-item {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.bp-turn-item.bad { border-left: 3px solid var(--red); }
+.bp-turn-item.good { border-left: 3px solid var(--gold); }
+.bp-turn-step {
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+}
+.bp-turn-step.blue { background: rgba(var(--blue-rgb), .18); color: var(--blue-2); }
+.bp-turn-step.red { background: rgba(var(--red-rgb), .18); color: var(--red-2); }
+.bp-turn-tag { font-weight: 700; font-size: 11px; }
+.bp-turn-tag.good { color: var(--gold-2); }
+.bp-turn-tag.bad { color: var(--red-2); }
+.bp-turn-detail { color: var(--text-3); flex: 1 1 220px; }
+
 /* ---------- 竞技场三卡与教练选择器 ---------- */
 .opponent-grid.cols-3 {
   grid-template-columns: repeat(3, minmax(0, 1fr));

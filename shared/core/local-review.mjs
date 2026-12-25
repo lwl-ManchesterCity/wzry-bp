@@ -202,6 +202,7 @@ export function createLocalReviewEngine({
       redPicks,
       blueBans,
       redBans,
+      actions,
       blueSynergy,
       redSynergy,
       previousGames: snapshot?.previousGames || [],
@@ -281,12 +282,60 @@ export function createLocalReviewEngine({
     const favoredSide = Math.abs(blueWinRate - 50) <= 2 ? 'even' : blueWinRate > 50 ? 'blue' : 'red'
     const confidence = Math.abs(blueWinRate - 50) >= 10 ? '高' : Math.abs(blueWinRate - 50) >= 5 ? '中' : '低'
 
-    // 前 / 中 / 后期三段节奏曲线（同步采用平滑 tanh 曲线，避免撞死在 28/72）
+    // 前 / 中 / 后期三段节奏曲线（融合特殊机制英雄对发育/运营节点的加速修正）
+    const computeTempoModifiers = (picks, chemSide, sideName) => {
+      const set = new Set(picks.map(Number))
+      let early = 0
+      let mid = 0
+      let late = 0
+      const notes = []
+      // 太乙真人（186）：被动加钱加速核心发育，让后期/高吃钱大核提前 2–3 分钟发力
+      if (set.has(186) && ((chemSide?.highGoldCount || 0) >= 1 || (chemSide?.lateCount || 0) >= 1)) {
+        mid += 3.8
+        late += 1.8
+        notes.push(`${sideName}携带太乙真人被动加钱，核心装备成型提前，中期（8–15m）提前进入发力期`)
+      }
+      // 大乔（191）：电梯回城与全图转线大幅加快前中期控图运营节奏
+      if (set.has(191)) {
+        early += 1.6
+        mid += 3.5
+        notes.push(`${sideName}拥有大乔电梯运营体系，前中期转线压塔与视野节奏显著提速`)
+      }
+      // 姜子牙（148）：封神突破等级上限，中后期属性成长占优
+      if (set.has(148)) {
+        mid += 1.8
+        late += 3.2
+        notes.push(`${sideName}拥有姜子牙封神机制，中后期等级与基础属性上限更高`)
+      }
+      // 朵莉亚（159）：刷新大招在中后期关键团战产生双倍技能质变
+      if (set.has(159)) {
+        mid += 2.2
+        late += 2.8
+        notes.push(`${sideName}朵莉亚大招刷新机制让中后期团战上限明显抬升`)
+      }
+      // 孙膑（118）：二技能群体加速与抬血，中后期拉扯团战强度跃升
+      if (set.has(118)) {
+        mid += 2.0
+        late += 2.6
+        notes.push(`${sideName}孙膑体系加速抬血，中后期拉扯与反打容错显著增强`)
+      }
+      // 裴擒虎（502）：一级双形态野区入侵与前期推塔节奏点
+      if (set.has(502)) {
+        early += 3.2
+        notes.push(`${sideName}裴擒虎前期双形态抢节奏与入侵野区压迫力极强`)
+      }
+      return { early, mid, late, notes }
+    }
+
+    const blueTempo = computeTempoModifiers(bluePicks, chemistry.blue, blueName)
+    const redTempo = computeTempoModifiers(redPicks, chemistry.red, redName)
+    const phaseNotes = [...blueTempo.notes, ...redTempo.notes].slice(0, 3)
+
     const bPhase = blueSynergy.structure.phaseCount || { early: 0, mid: 0, late: 0 }
     const rPhase = redSynergy.structure.phaseCount || { early: 0, mid: 0, late: 0 }
-    const earlyDelta = (bPhase.early - rPhase.early) * 3.4 + chemistry.economyDiff * 0.65 + chemistry.kiteEdge * 0.55 + (matchup.axes.lane.diff * 0.30 + matchup.axes.skirmish.diff * 0.24 + laneEdgeAvg * 0.65) + rawEdge * 0.36
-    const midDelta = (bPhase.mid - rPhase.mid) * 2.4 + chemistry.economyDiff * 0.8 + chemistry.kiteEdge * 0.6 + (chemistry.styleDiff || 0) * 0.5 + (matchup.axes.rotate.diff * 0.24 + matchup.axes.teamfight.diff * 0.24) + rawEdge * 0.62
-    const lateDelta = (bPhase.late - rPhase.late) * 4.0 + chemistry.kiteEdge * 0.55 + (chemistry.styleDiff || 0) * 0.45 + (matchup.axes.teamfight.diff * 0.28 + matchup.axes.siege.diff * 0.18) + rawEdge * 0.56
+    const earlyDelta = (bPhase.early - rPhase.early) * 3.4 + (blueTempo.early - redTempo.early) + chemistry.economyDiff * 0.65 + chemistry.kiteEdge * 0.55 + (matchup.axes.lane.diff * 0.30 + matchup.axes.skirmish.diff * 0.24 + laneEdgeAvg * 0.65) + rawEdge * 0.36
+    const midDelta = (bPhase.mid - rPhase.mid) * 2.4 + (blueTempo.mid - redTempo.mid) + chemistry.economyDiff * 0.8 + chemistry.kiteEdge * 0.6 + (chemistry.styleDiff || 0) * 0.5 + (matchup.axes.rotate.diff * 0.24 + matchup.axes.teamfight.diff * 0.24) + rawEdge * 0.62
+    const lateDelta = (bPhase.late - rPhase.late) * 4.0 + (blueTempo.late - redTempo.late) + chemistry.kiteEdge * 0.55 + (chemistry.styleDiff || 0) * 0.45 + (matchup.axes.teamfight.diff * 0.28 + matchup.axes.siege.diff * 0.18) + rawEdge * 0.56
     const phaseCurve = [
       { key: 'early', label: '前期 · 0–8m', blue: toSmoothWinRate(earlyDelta) },
       { key: 'mid', label: '中期 · 8–15m', blue: toSmoothWinRate(midDelta) },
@@ -509,6 +558,7 @@ export function createLocalReviewEngine({
       },
       counters,
       phaseCurve,
+      phaseNotes,
       chemistry,
       bpStrategy: bpStrategyResult,
     }

@@ -286,4 +286,43 @@ describe('Golden Benchmark · 裁判引擎黄金基准校准', () => {
     )
     expect(kplTop.synergyBasis.closure.blue.paths.usable).toBeGreaterThanOrEqual(1)
   })
+
+  it('15. 特殊机制节奏修正、2026 新英雄克制协同与 BP 逐手关键转折点评', () => {
+    // 太乙真人被动加钱加速核心发育 + 2026 新英雄（大禹+王维强协同、大禹落鼎封路、空空儿窃装削核）
+    const newHeroRes = evalMatch(
+      ['蚩奼', '镜', '王维', '敖隐', '大禹'],
+      ['夏侯惇', '大司命', '海月', '后羿', '太乙真人'],
+    )
+    expect(newHeroRes.synergyBasis.blue.combos.some((c: any) => c.name === '鼎阵远程炮火')).toBe(true)
+    expect(newHeroRes.synergyBasis.counters.blueHits.some((h: any) => h.by === '大禹' && h.tag === '落鼎封路')).toBe(true)
+    expect(newHeroRes.synergyBasis.phaseNotes.some((n: string) => n.includes('太乙真人'))).toBe(true)
+
+    // 真实顺序 BP：蓝方 B1 抢海月，红方后手 R4 亮盾山天克蓝方百里守约/沈梦溪（触发精准后手反制 + 蓝方二段放掉天敌）
+    const actions = [
+      { side: 'blue', type: 'ban', heroId: idOf('镜') },
+      { side: 'red', type: 'ban', heroId: idOf('曹操') },
+      { side: 'blue', type: 'pick', heroId: idOf('海月') }, // B1 强势首抢
+      { side: 'red', type: 'pick', heroId: idOf('赵云') },
+      { side: 'red', type: 'pick', heroId: idOf('敖隐') },
+      { side: 'blue', type: 'pick', heroId: idOf('百里守约') },
+      { side: 'blue', type: 'pick', heroId: idOf('沈梦溪') },
+      { side: 'red', type: 'pick', heroId: idOf('关羽') },
+      { side: 'blue', type: 'ban', heroId: idOf('张飞') }, // 二段未禁盾山
+      { side: 'red', type: 'ban', heroId: idOf('东皇太一') },
+      { side: 'red', type: 'pick', heroId: idOf('盾山') }, // R4 反制百里+沈梦溪
+      { side: 'blue', type: 'pick', heroId: idOf('廉颇') },
+      { side: 'blue', type: 'pick', heroId: idOf('大司命') },
+      { side: 'red', type: 'pick', heroId: idOf('女娲') },
+    ]
+    const bpRes = judge.review({
+      blueName: '蓝方',
+      redName: '红方',
+      currentGame: { number: 1, isPeak: false, actions },
+      settings: { format: 5, mode: 'global', ruleset: 'kpl2026' },
+    })
+    const turnTitles = (bpRes.synergyBasis.bpStrategy.keyTurns || []).map((t: any) => t.title)
+    expect(turnTitles).toContain('B1 强势首抢')
+    expect(turnTitles).toContain('精准后手反制')
+    expect(turnTitles).toContain('二段放掉天敌')
+  })
 })

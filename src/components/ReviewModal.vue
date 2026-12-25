@@ -64,11 +64,13 @@ const favoredText = computed(() => {
 })
 
 const phaseCurve = computed(() => synergyBasis.value?.phaseCurve ?? [])
+const phaseNotes = computed(() => synergyBasis.value?.phaseNotes ?? [])
 const counterAnalysis = computed(() => synergyBasis.value?.counters ?? null)
 const hasCounters = computed(() => Boolean(counterAnalysis.value && (counterAnalysis.value.blueHits.length || counterAnalysis.value.redHits.length)))
 const chemistryAnalysis = computed(() => synergyBasis.value?.chemistry ?? null)
 const bpStrategyAnalysis = computed(() => synergyBasis.value?.bpStrategy ?? null)
-const hasBpStrategy = computed(() => Boolean(bpStrategyAnalysis.value && (bpStrategyAnalysis.value.hasBans || bpStrategyAnalysis.value.isGlobalSeries)))
+const bpKeyTurns = computed(() => bpStrategyAnalysis.value?.keyTurns ?? [])
+const hasBpStrategy = computed(() => Boolean(bpStrategyAnalysis.value && (bpStrategyAnalysis.value.hasBans || bpStrategyAnalysis.value.isGlobalSeries || bpKeyTurns.value.length > 0)))
 const ECONOMY_STATUS_LABEL: Record<string, string> = {
   smooth: '分配顺畅',
   balanced: '分配均衡',
@@ -404,6 +406,9 @@ onUnmounted(() => {
                     </div>
                   </div>
                 </div>
+                <ul v-if="phaseNotes.length" class="phase-notes">
+                  <li v-for="note in phaseNotes" :key="note">{{ note }}</li>
+                </ul>
               </div>
             </section>
 
@@ -710,6 +715,14 @@ onUnmounted(() => {
                 </div>
                 <p v-if="bpStrategyAnalysis.banNote" class="chem-note">{{ bpStrategyAnalysis.banNote }}</p>
                 <p v-if="bpStrategyAnalysis.poolNote" class="chem-kite-note">{{ bpStrategyAnalysis.poolNote }}</p>
+                <div v-if="bpKeyTurns.length" class="bp-turns">
+                  <div class="bp-turns-title">逐手关键转折点评</div>
+                  <div v-for="(turn, idx) in bpKeyTurns" :key="`${turn.step}-${idx}`" class="bp-turn-item" :class="turn.verdict">
+                    <span class="bp-turn-step" :class="turn.side">{{ turn.step }}</span>
+                    <span class="bp-turn-tag" :class="turn.verdict">{{ turn.title }}</span>
+                    <span class="bp-turn-detail">{{ turn.detail }}</span>
+                  </div>
+                </div>
               </section>
 
               <section v-if="synergySections.length" class="synergy-basis">

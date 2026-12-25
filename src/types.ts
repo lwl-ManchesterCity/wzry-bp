@@ -354,6 +354,15 @@ export interface BpSideStrategy {
   }
 }
 
+export interface BpKeyTurn {
+  step: string
+  side: 'blue' | 'red'
+  heroName: string
+  verdict: 'good' | 'bad' | 'turning'
+  title: string
+  detail: string
+}
+
 export interface BpStrategyAnalysis {
   hasBans: boolean
   isGlobalSeries: boolean
@@ -361,6 +370,7 @@ export interface BpStrategyAnalysis {
   red: BpSideStrategy
   banNote: string
   poolNote: string
+  keyTurns?: BpKeyTurn[]
 }
 
 export interface SynergyBasis {
@@ -377,6 +387,7 @@ export interface SynergyBasis {
   chemistry?: ChemistryAnalysis | null
   bpStrategy?: BpStrategyAnalysis | null
   phaseCurve?: PhasePoint[] | null
+  phaseNotes?: string[]
 }
 
 export interface HeroStatLine {
