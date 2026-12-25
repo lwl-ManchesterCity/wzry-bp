@@ -23,12 +23,14 @@ export function createCoachRegistry(context) {
     [glm.id, glm],
   ])
 
+  const visibleCoaches = [gpt6, gemini, glm]
+
   return {
     list() {
-      return [...coaches.values()].map(({ id, name, tagline }) => ({ id, name, tagline }))
+      return visibleCoaches.map(({ id, name, tagline }) => ({ id, name, tagline }))
     },
-    get(id = 'builtin') {
-      return coaches.get(id) || builtin
+    get(id = 'gpt-6') {
+      return coaches.get(id) || gpt6
     },
   }
 }

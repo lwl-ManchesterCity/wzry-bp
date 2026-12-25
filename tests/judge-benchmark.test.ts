@@ -110,7 +110,7 @@ describe('Golden Benchmark · 裁判引擎黄金基准校准', () => {
   it('4. KPL 经典均势对抗：两套完整 T0/T1 体系互博落在合理区间', () => {
     const res = evalMatch(
       ['司空震', '元流之子(坦克)', '沈梦溪', '敖隐', '鲁班大师'],
-      ['夏侯惇', '大司命', '海月', '艾琳', '张飞'],
+      ['夏侯惇', '赵云', '海月', '艾琳', '少司缘'],
     )
     expect(res.review.verdict.blueWinRate).toBeGreaterThanOrEqual(42)
     expect(res.review.verdict.blueWinRate).toBeLessThanOrEqual(58)
@@ -321,8 +321,8 @@ describe('Golden Benchmark · 裁判引擎黄金基准校准', () => {
       settings: { format: 5, mode: 'global', ruleset: 'kpl2026' },
     })
     const turnTitles = (bpRes.synergyBasis.bpStrategy.keyTurns || []).map((t: any) => t.title)
-    expect(turnTitles).toContain('B1 强势首抢')
-    expect(turnTitles).toContain('精准后手反制')
-    expect(turnTitles).toContain('二段放掉天敌')
+    expect(turnTitles).toContain('一楼强势首抢')
+    expect(turnTitles).toContain('漏禁反制转折')
+    expect(bpRes.synergyBasis.bpStrategy.keyTurns.every((t: any) => !/^[BR]\d/.test(t.step))).toBe(true)
   })
 })

@@ -374,5 +374,5 @@ export function createCoach(context) {
     }
   }
 
-  return { id: 'gpt-6', name: 'GPT-6.3 astra 教练', tagline: '五路推演 · 抢禁联动 · 全局留牌', decide }
+  return { id: 'gpt-6', name: 'SK（GPT-6.3 Astra）', tagline: '五路推演 · 抢禁联动 · 全局留牌', decide }
 }

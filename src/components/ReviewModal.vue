@@ -586,8 +586,8 @@ onUnmounted(() => {
 
               <section v-if="metaSections.length" class="meta-basis">
                 <header class="synergy-head">
-                  <h3><TrendingUp :size="16" />版本强度</h3>
-                  <span>{{ synergyBasis?.meta?.fused ? 'KPL 职业数据 × 巅峰赛/大众与社区梯度融合（0–100）' : '赛季出场 × 胜率合成 0-100 · 未登场不计低分' }}</span>
+                  <h3><TrendingUp :size="16" />英雄版本强度</h3>
+                  <span>当前版本综合梯度与强度分（0–100）</span>
                 </header>
 
                 <div class="meta-rows">
@@ -595,7 +595,6 @@ onUnmounted(() => {
                     <div class="meta-line">
                       <span class="meta-team">{{ team.name }}</span>
                       <b class="meta-avg">{{ team.data.avg ?? '—' }}</b>
-                      <span class="meta-samples">有效样本 {{ team.data.knownCount }}/5</span>
                     </div>
                     <div class="meta-members">
                       <span
@@ -607,11 +606,10 @@ onUnmounted(() => {
                       >
                         <b>{{ hero.name }}</b>
                         <template v-if="hero.score !== null">
-                          <em class="meta-tier" :class="hero.tier">{{ hero.tier }}</em>
+                          <em class="meta-tier" :class="hero.tier">{{ hero.communityTier || hero.tier }}</em>
                           <span class="meta-score">{{ hero.score }}</span>
-                          <i>{{ hero.games > 0 ? `${hero.games} 场 · ${hero.winRate}%` : 'KPL 未登场' }}{{ hero.communityTier ? ` · 巅峰${hero.communityTier}` : '' }}</i>
                         </template>
-                        <i v-else>未登场</i>
+                        <i v-else>—</i>
                       </span>
                     </div>
                   </div>

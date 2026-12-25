@@ -1954,7 +1954,7 @@ export function createCoach(context) {
 
   return {
     id: 'gemini',
-    name: 'Gemini neon4 教练',
+    name: '老林（Gemini Neon）',
     tagline: '五路推演 · 精准卡池 · 全局留牌',
 
     decide(draftState) {

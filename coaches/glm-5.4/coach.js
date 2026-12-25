@@ -167,7 +167,7 @@ export function createCoach(context) {
   if (!N) {
     return {
       id: 'glm-5.4',
-      name: 'GLM-5.4 战术教练',
+      name: '奶茶（GLM-5.4）',
       tagline: '整队闭环 · 稀缺先锁 · 精确卡池',
       decide(draftState) {
         const first = draftState?.available?.[0]
@@ -1480,7 +1480,7 @@ export function createCoach(context) {
 
   return {
     id: 'glm-5.4',
-    name: 'GLM-5.4 战术教练',
+    name: '奶茶（GLM-5.4）',
     tagline: '整队闭环 · 稀缺先锁 · 精确卡池',
 
     decide(draftState) {

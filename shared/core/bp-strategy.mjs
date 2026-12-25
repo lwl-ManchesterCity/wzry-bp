@@ -138,12 +138,12 @@ export function createBpStrategyEngine({ heroMap, metaModel, counterEngine = nul
           turns.push({
             order: i,
             priority: 95,
-            step: `${isBlue ? 'B' : 'R'}Ban${banIdx}`,
+            step: `${isBlue ? '蓝方' : '红方'}第${banIdx}禁`,
             side: act.side,
             heroName,
             verdict: 'bad',
             title: '全局废 Ban',
-            detail: `${sideName}第 ${banIdx} Ban 禁掉对手全局已用的「${heroName}」，白白浪费宝贵 Ban 位`,
+            detail: `${sideName}第 ${banIdx} 禁选到了对手前几局已用过的「${heroName}」，白白浪费了一个禁位`,
           })
         }
         continue
@@ -153,9 +153,9 @@ export function createBpStrategyEngine({ heroMap, metaModel, counterEngine = nul
         const myPicked = isBlue ? pickedBlue : pickedRed
         const oppPicked = isBlue ? pickedRed : pickedBlue
         const pickIdx = myPicked.length + 1
-        const stepLabel = `${isBlue ? 'B' : 'R'}${pickIdx}`
+        const stepLabel = `${isBlue ? '蓝方' : '红方'}${pickIdx}楼`
 
-        // 1. B1 强势首抢定调
+        // 1. 蓝方 1 楼强势首抢定调
         if (isBlue && pickIdx === 1 && metaModel) {
           const m = metaModel.scoreOf(heroId)
           if (m && (m.communityTier === 'T0' || (m.score !== null && m.score >= 88))) {
@@ -166,40 +166,30 @@ export function createBpStrategyEngine({ heroMap, metaModel, counterEngine = nul
               side: 'blue',
               heroName,
               verdict: 'good',
-              title: 'B1 强势首抢',
-              detail: `${blueName}一楼直接抢下版本 ${m.communityTier || 'T0'} 王牌「${heroName}」，开局即握紧阵容主动权`,
+              title: '一楼强势首抢',
+              detail: `${blueName}一楼直接抢下版本 ${m.communityTier || 'T0'} 王牌「${heroName}」，开局就握紧了阵容主动权`,
             })
           }
         }
 
-        // 2. 精准后手反制 & 对手二段漏 Ban 天敌
+        // 2. 精准后手反制（若为 4/5 楼硬克制且对手二轮未禁，合并成一条精炼解说，不再重复写两条）
         if (counterEngine && oppPicked.length > 0) {
           const hitRes = counterEngine.analyze([heroId], oppPicked)
           const topHit = hitRes.blueHits[0]
           if (topHit && (topHit.tier === 'hard' || topHit.against.length >= 2)) {
+            const missedBan = hasBans && pickIdx >= 4 && topHit.tier === 'hard'
             turns.push({
               order: i,
-              priority: topHit.tier === 'hard' ? 92 : 80,
+              priority: missedBan ? 94 : topHit.tier === 'hard' ? 90 : 80,
               step: stepLabel,
               side: act.side,
               heroName,
               verdict: 'good',
-              title: '精准后手反制',
-              detail: `${sideName}在 ${stepLabel} 亮出「${heroName}」，针对${oppName}已选的 ${topHit.against.join('、')} 形成【${topHit.tag}】，直击要害`,
+              title: missedBan ? '漏禁反制转折' : '精准后手反制',
+              detail: missedBan
+                ? `${oppName}二轮禁人放掉了「${heroName}」，${sideName}在 ${pickIdx} 楼顺势亮出针对 ${topHit.against.join('、')}（${topHit.tag}），成为本局关键转折`
+                : `${sideName}在 ${pickIdx} 楼亮出「${heroName}」，针对${oppName}已选的 ${topHit.against.join('、')} 形成【${topHit.tag}】，直击要害`,
             })
-            // 若发生在二段选人（pickIdx >= 4）且有 Ban 位，说明对手二段 Ban 放掉了天敌
-            if (hasBans && pickIdx >= 4 && topHit.tier === 'hard') {
-              turns.push({
-                order: i + 0.1,
-                priority: 88,
-                step: `${isBlue ? 'R' : 'B'}二段Ban`,
-                side: isBlue ? 'red' : 'blue',
-                heroName,
-                verdict: 'bad',
-                title: '二段放掉天敌',
-                detail: `${oppName}在已亮 ${topHit.against.join('、')} 的情况下二段未禁「${heroName}」，被${sideName}反手拿来天克，成为本局 BP 失分点`,
-              })
-            }
           }
         }
 
@@ -221,7 +211,7 @@ export function createBpStrategyEngine({ heroMap, metaModel, counterEngine = nul
               heroName,
               verdict: 'good',
               title: '核心体系成型',
-              detail: `${sideName}在 ${stepLabel} 锁下「${heroName}」，正式激活「${c.name}」（${c.heroes.join(' + ')}）强协同`,
+              detail: `${sideName}在 ${pickIdx} 楼锁下「${heroName}」，正式激活「${c.name}」（${c.heroes.join(' + ')}）强联动`,
             })
             break
           }
