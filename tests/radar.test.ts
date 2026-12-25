@@ -38,28 +38,29 @@ describe('八维雷达底层量', () => {
   })
 })
 
-describe('八维雷达百分位归一', () => {
-  it('pct 全部落在 0-100', () => {
-    for (const v of engine.radarProfile(LINEUP).pct) {
+describe('八维雷达绝对能力分归一', () => {
+  it('pct 全部落在 0-100，且跨引擎确定性可复现', () => {
+    const a = engine.radarProfile(LINEUP)
+    const b = createSynergyEngine({ synergy, heroes }).radarProfile(LINEUP)
+    expect(a.scale).toBe('absolute')
+    expect(a).toEqual(b)
+    for (const v of a.pct) {
       expect(v).toBeGreaterThanOrEqual(0)
       expect(v).toBeLessThanOrEqual(100)
     }
   })
 
-  it('语料规模固定 4000，且同种子跨引擎可复现', () => {
-    const a = engine.radarProfile(LINEUP)
-    const b = createSynergyEngine({ synergy, heroes }).radarProfile(LINEUP)
-    expect(a.corpusSize).toBe(4000)
-    expect(a).toEqual(b)
+  it('有能力绝不归 0：任何原始值 > 0 的轴得分必须 > 0（不再因百分位排名四舍五入归 0）', () => {
+    // 猪八戒/裴擒虎/杨玉环/虞姬/大禹 — 此前百分位口径下爆发 raw=5.7 却被错误显示为 0
+    const sample = [511, 502, 176, 174, 547]
+    const { raw, pct } = engine.radarProfile(sample)
+    raw.forEach((value, i) => {
+      if (value > 0) expect(pct[i]).toBeGreaterThan(0)
+    })
+    expect(pct[4]).toBeGreaterThanOrEqual(30)
   })
 
-  it('归一走经验百分位，不是 raw/15 的理论上限', () => {
-    const { raw, pct } = engine.radarProfile(LINEUP)
-    const naive = raw.map((v) => Math.round((v / 15) * 100))
-    expect(pct).not.toEqual(naive)
-  })
-
-  it('百分位对原始值单调：同一轴 raw 越大 pct 不减', () => {
+  it('绝对能力分对原始值严格单调：同一轴 raw 越大得分不减', () => {
     const samples = [
       LINEUP,
       [112, 509, 537, 531, 109],

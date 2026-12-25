@@ -5,8 +5,6 @@
  * 全部结论由程序算出，不依赖模型自觉：模型只负责解释，不负责发现。
  */
 
-import { seededUnit } from '../styles.mjs'
-
 // traits 数组的维度顺序，与 hero-synergy.json 的 _schema 一致
 export const DIMENSIONS = ['front', 'engage', 'peel', 'poke', 'burst', 'sustain', 'mobility', 'control']
 
@@ -574,50 +572,28 @@ export function createSynergyEngine({ synergy, heroes, macro = null }) {
     ]
   }
 
-  // 归一参考＝当前英雄池按路抽样的合法五人组语料（中性基线，非职业 meta）。
-  // 理论上限 15 真实达不到，用它归一会把雷达压到中心；改用每轴经验百分位。
-  let radarCorpus = null
-  function buildRadarCorpus() {
-    if (radarCorpus) return radarCorpus
-    const pools = new Map()
-    for (const hero of heroes) {
-      const lane = primaryLane(hero.id)
-      if (lane == null || !traitsOf(synergy, hero.id)) continue
-      if (!pools.has(lane)) pools.set(lane, [])
-      pools.get(lane).push(hero.id)
-    }
-    const lanes = [...pools.keys()]
-    const columns = RADAR_KEYS.map(() => [])
-    const N = 4000
-    for (let k = 0; k < N; k += 1) {
-      const picks = lanes.map((lane, li) => {
-        const pool = pools.get(lane)
-        return pool[Math.floor(seededUnit('radar-corpus', k, li) * pool.length)]
-      })
-      radarRaw(picks).forEach((value, i) => columns[i].push(value))
-    }
-    radarCorpus = columns.map((col) => col.sort((a, b) => a - b))
-    return radarCorpus
-  }
+  // 八维雷达采用「绝对能力标尺（0–100）」：
+  // 弃用严格百分位排名（会造成「队里有裴擒虎+虞姬原始分 5.7 却被显示成 0」以及两极撕裂成 0/99），
+  // 改按 5 人阵容各维度的真实顶配标尺平滑映射：只有原始值为 0 才显示 0，严格单调、跨局可比。
+  const RADAR_CAP = [
+    11.0, // front（双大肉+半肉前排顶配 ~11）
+    9.5,  // engage（三点强开加权顶配 ~9.5）
+    6.5,  // peel（专业保核+副保顶配 ~6.5）
+    10.0, // poke（双长手强消耗+远程辅顶配 ~10）
+    10.5, // burst（多高爆发核加权顶配 ~10.5）
+    8.5,  // sustain（高续航体系顶配 ~8.5）
+    2.6,  // mobility（全队机动均值顶配 ~2.6/3）
+    12.0, // control（多控链顶配 ~12）
+  ]
 
   function radarProfile(picks) {
-    const corpus = buildRadarCorpus()
     const raw = radarRaw(picks)
-    // 百分位＝参照中"严格弱于本队"的占比。用严格小于而非 ≤：
-    // 离散小整数有大量并列（尤其 0），≤ 会把"完全没有该能力"也算成中等偏上（0→66），
-    // 严格小于让 0 归 0、并列不再虚计。
     const pct = raw.map((value, i) => {
-      const col = corpus[i]
-      let lo = 0
-      let hi = col.length
-      while (lo < hi) {
-        const mid = (lo + hi) >> 1
-        if (col[mid] < value) lo = mid + 1
-        else hi = mid
-      }
-      return Math.round((lo / col.length) * 100)
+      if (value <= 0) return 0
+      const ratio = value / RADAR_CAP[i]
+      return Math.min(98, Math.max(8, Math.round(100 * Math.pow(ratio, 0.85))))
     })
-    return { raw, pct, corpusSize: corpus[0].length }
+    return { raw, pct, scale: 'absolute' }
   }
 
   return { analyzeTeam, compareSides, nameOf, radarProfile }

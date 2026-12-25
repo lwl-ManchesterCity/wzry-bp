@@ -9,15 +9,18 @@
 import { createBuiltinCoach } from './builtin/coach.js'
 import { createCoach as createGeminiCoach } from './gemini/coach.js'
 import { createCoach as createGpt6Coach } from './gpt-6/coach.js'
+import { createCoach as createGlmCoach } from './glm-5.4/coach.js'
 
 export function createCoachRegistry(context) {
   const builtin = createBuiltinCoach(context)
   const gemini = createGeminiCoach(context)
   const gpt6 = createGpt6Coach(context)
+  const glm = createGlmCoach(context)
   const coaches = new Map([
     [builtin.id, builtin],
     [gemini.id, gemini],
     [gpt6.id, gpt6],
+    [glm.id, glm],
   ])
 
   return {

@@ -17,8 +17,21 @@ export const AXIS_LABEL = {
   siege: '推进能力',
 }
 
-// 单人单轴的理论满分，用于把原始分换算成 0-100
-const AXIS_MAX = { lane: 15, skirmish: 16.5, rotate: 10.5, teamfight: 33, siege: 15 }
+// 5 人阵容各轴真实 KPL 顶配参考上限（替代不可能达到的「5 人全维满分 165」理论极值），
+// 使五条轴的 0–100 分布对齐在同一标尺（正常阵容均分 52–56，特化顶级阵容 80–94）。
+const AXIS_REAL_CAP = { lane: 55, skirmish: 64, rotate: 56, teamfight: 112, siege: 58 }
+
+// 拥有全图支援/传送/群体大加速机制的英雄，在「支援能力」轴给予真实机制加分
+const GLOBAL_ROAM_IDS = new Set([
+  191, // 大乔（传送电梯）
+  149, // 刘邦（全图护盾传送）
+  180, // 哪吒（全图锁头飞）
+  179, // 女娲（跨半图传送）
+  136, // 武则天（全图支援大招）
+  118, // 孙膑（群体加速转线）
+  312, // 沈梦溪（高移速半图大招支援）
+  564, // 姬小满 / 哪吒等
+])
 
 function baseOf(synergy, heroId) {
   const raw = synergy.traits[String(heroId)]
@@ -42,10 +55,11 @@ function macroOf(macro, heroId) {
 const AXIS_FORMULA = {
   lane: (x) => x.m.lanePressure * 3 + x.t.sustain + x.t.poke,
   skirmish: (x) => x.t.control * 2 + x.t.burst * 2 + x.t.mobility * 1.5,
-  rotate: (x) => x.t.mobility * 2 + x.m.waveclear * 1.5,
+  rotate: (x) => x.t.mobility * 2 + x.m.waveclear * 1.5 + x.m.flank * 0.8 + (GLOBAL_ROAM_IDS.has(x.id) ? 3 : 0),
   // 抗控决定前排能不能站住，属于团战范畴：「用身板吃对方关键控制」也算一种价值
   teamfight: (x) => x.t.front * 2 + x.t.engage * 2 + x.t.peel * 1.5 + x.m.dps * 2 + x.m.aoe * 2 + x.m.controlResist * 1.5,
-  siege: (x) => x.m.waveclear * 2 + x.m.siege * 2 + x.m.flank,
+  // 推进能力聚焦拆塔、清线压线与塔外消耗（剔除与推塔无关的绕后刺客分）
+  siege: (x) => x.m.siege * 3 + x.m.waveclear * 1.5 + x.t.poke * 1.2,
 }
 
 /**
@@ -138,16 +152,18 @@ export function createMatchupModel({ synergy, heroes, macro = null, counterEngin
     return { slots, flex }
   }
 
-  /** 单路对线强度：线权 + 消耗 + 续航；打野位兼顾野核与蓝领坦野；游走位看保护与开团 */
+  /** 单路对线强度：统一五路量纲至相近均值（~13–14），保证各路对位差公平可比 */
   function laneScore(item, lane) {
     if (!item?.t || !item.m) return 0
     if (Number(lane) === 2) {
-      const carryJungle = item.m.waveclear * 3 + item.t.mobility * 2 + item.t.burst
-      const tankJungle = item.m.waveclear * 3 + item.t.front * 2 + item.t.engage * 1.5 + item.t.control
+      const carryJungle = item.m.waveclear * 2.4 + item.t.mobility * 1.8 + item.t.burst * 1.2
+      const tankJungle = item.m.waveclear * 2.4 + item.t.front * 1.8 + item.t.engage * 1.2 + item.t.control * 0.8
       return Math.round(Math.max(carryJungle, tankJungle))
     }
-    if (Number(lane) === 5) return item.t.peel * 3 + item.t.engage * 2 + item.m.waveclear
-    return item.m.lanePressure * 4 + item.t.poke * 2 + item.t.sustain + (item.t.mobility >= 2 ? 1 : 0)
+    if (Number(lane) === 5) {
+      return Math.round(item.t.peel * 2.6 + item.t.engage * 2.2 + item.m.waveclear * 1.4 + item.t.control * 1.2 + item.t.sustain * 0.8)
+    }
+    return Math.round(item.m.lanePressure * 3.2 + item.t.poke * 1.8 + item.t.sustain * 1.2 + (item.t.mobility >= 2 ? 1 : 0))
   }
 
   function laneReasons(item, lane) {
@@ -183,12 +199,15 @@ export function createMatchupModel({ synergy, heroes, macro = null, counterEngin
     return { raw: out, shape }
   }
 
-  /** 每轴给出 0-100 绝对分（相对单人满分的 5 人上限），并列出主要贡献者 */
+  /** 每轴给出 0-100 绝对能力分（按真实 KPL 5 人顶配标尺校准），并列出主要贡献者 */
   function compareAxes(bluePicks, redPicks) {
     const b = axisRaw(bluePicks)
     const r = axisRaw(redPicks)
     const out = {}
-    const toScore = (raw, key) => Math.min(100, Math.round((raw / (AXIS_MAX[key] * 5)) * 100))
+    const toScore = (raw, key) => {
+      if (raw <= 0) return 0
+      return Math.min(98, Math.max(8, Math.round((raw / AXIS_REAL_CAP[key]) * 100)))
+    }
     for (const key of Object.keys(AXIS_LABEL)) {
       const fn = AXIS_FORMULA[key]
       const drivers = (picks) => picks

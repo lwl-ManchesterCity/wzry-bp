@@ -440,7 +440,7 @@ onUnmounted(() => {
             <section v-if="radarAxes.length" class="radar-basis">
               <header class="synergy-head">
                 <h3><Radar :size="16" />八维阵容画像</h3>
-                <span>蓝红叠加 · 0-100 百分位强度</span>
+                <span>蓝红叠加 · 0-100 能力值</span>
               </header>
               <RadarChart :axes="radarAxes" :blue-name="snapshot.blueName" :red-name="snapshot.redName" />
             </section>

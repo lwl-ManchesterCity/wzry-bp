@@ -99,16 +99,21 @@ export function createMetaModel({ stats, heroes = [], tiers = null }) {
       }
     }
 
-    // 三源融合：KPL 职业数据 + 巅峰赛/大众热度 + 社区博主梯度共识
+    // 融合模式：以巅峰赛/大众与主流博主梯度共识为主基准（场次多少不直接等同于强度），
+    // KPL 职业大样本胜率仅作轻量微调（±3 分），彻底杜绝「KPL 29 场 55% 反输给 0 场」的倒挂。
     let score = null
     let note = ''
-    if (kplScore !== null && communityScore !== null) {
-      const kplWeight = games >= 15 ? 0.5 : 0.25
-      score = Math.round(kplScore * kplWeight + communityScore * (1 - kplWeight))
-      note = games < 15 ? 'KPL样本有限·以巅峰/社区为主' : 'KPL×巅峰融合'
-    } else if (communityScore !== null) {
-      score = Math.round(communityScore * 0.92)
-      note = 'KPL未登场·按巅峰/社区梯度'
+    if (communityScore !== null) {
+      let kplNudge = 0
+      if (games >= 15 && winRate !== null) {
+        kplNudge = Math.round(clamp((winRate - 50) * 0.25, -3, 3))
+        note = '博主/巅峰梯度为主·KPL胜率微调'
+      } else if (games > 0) {
+        note = '博主/巅峰梯度·KPL小样本参考'
+      } else {
+        note = '博主/巅峰梯度（KPL未登场）'
+      }
+      score = clamp(communityScore + kplNudge, 25, 98)
     } else if (kplScore !== null) {
       score = kplScore
       note = games < 15 ? '样本有限' : ''

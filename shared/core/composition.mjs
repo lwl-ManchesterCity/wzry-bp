@@ -25,20 +25,20 @@ const PHASE_MIN = 3
 // 路径阈值按 133 英雄随机抽 5 人（2 万组）的分布定在 p75 附近：
 // 清线 p50=9、推进 p50=6/p75=7、绕后 2 人以上 p50=2、机动均值 p50=1.8。
 // 取「高于中位数」当门槛，避免随便一套阵容都能宣称自己有推进路径。
-/** 推进路径：清线合计门槛（满五人均 3 时为 15） */
-const SIEGE_WAVECLEAR_MIN = 10
+/** 推进路径：清线合计门槛 */
+const SIEGE_WAVECLEAR_MIN = 9
 /** 推进路径：推进（拆塔）合计门槛 */
 const SIEGE_PUSH_MIN = 7
 /** 单抓路径：绕后/单带评分 ≥2 的人数门槛 */
 const SPLIT_COUNT_MIN = 2
-/** 单抓路径：全队机动均值门槛，低于这个数追不上也跑不掉 */
-const SPLIT_MOBILITY_MIN = 1.8
+/** 单抓路径：全队机动均值门槛 */
+const SPLIT_MOBILITY_MIN = 1.6
 
 // 封死规则：对方在这个差额以上，本方的路就走不通了
 /** 对方团战成立的环节比本方多这么多，正面这条路走不通 */
 const FRONT_BLOCK_MARGIN = 2
-/** 对方清线比本方推进高这么多，兵线推不进去 */
-const WAVECLEAR_BLOCK_MARGIN = 2
+/** 对方清线高于本方推进达到此值才完全封死（全池 waveclear 均值 10、siege 均值 6，差 4 以上才算清线完全碾压拆塔） */
+const WAVECLEAR_BLOCK_MARGIN = 4
 /** 对方抗控到这个数，切入会被反打 */
 const CONTROL_RESIST_BLOCK_MIN = 8
 /** 对方抗控到这个数，单抓开始吃亏 */
@@ -132,12 +132,18 @@ export function judgeWinPaths(structure, opponent = null) {
     let status = 'open'
     let detail = `前排 ${structure.front}/15、硬开团 ${structure.engageCount} 人、伤害 ${damageTypes(structure)} 类，团战四环节中 ${passes} 项成立`
     if (!core) {
-      status = 'blocked'
-      const lacks = []
-      if (!parts.front) lacks.push(`前排仅 ${structure.front}/15`)
-      if (!parts.engage) lacks.push('无硬开团')
-      if (!parts.damage) lacks.push('伤害类型单一')
-      detail = `自身条件不足：${lacks.join('、')}`
+      const thinFrontOnly = !parts.front && structure.front >= 4 && parts.engage && parts.damage && (structure.front >= 5 || parts.peel)
+      if (thinFrontOnly) {
+        status = 'contested'
+        detail = `前排偏单薄（${structure.front}/15），正面团战需靠先手开团或拉扯分担承伤`
+      } else {
+        status = 'blocked'
+        const lacks = []
+        if (!parts.front) lacks.push(`前排仅 ${structure.front}/15`)
+        if (!parts.engage) lacks.push('无硬开团')
+        if (!parts.damage) lacks.push('伤害类型单一')
+        detail = `自身条件不足：${lacks.join('、')}`
+      }
     } else if (opp) {
       const oppParts = teamfightParts(opp)
       const oppPasses = countPass(oppParts)
@@ -177,9 +183,9 @@ export function judgeWinPaths(structure, opponent = null) {
       } else if (opp && (opp.waveclear || 0) - siege >= WAVECLEAR_BLOCK_MARGIN) {
         status = 'blocked'
         detail = `对方清线 ${opp.waveclear} 高出本方推进 ${siege} 达 ${opp.waveclear - siege}，兵线清完就推不进去`
-      } else if (opp && (opp.waveclear || 0) >= siege - WAVECLEAR_BLOCK_MARGIN) {
+      } else if (opp && (opp.waveclear || 0) >= siege) {
         status = 'contested'
-        detail = `对方清线 ${opp.waveclear} 跟得上本方推进 ${siege}，拆塔要靠抓失误拿人数差`
+        detail = `对方清线 ${opp.waveclear} 跟得上本方推进 ${siege}，拆塔要靠抓失误或龙兵推进`
       }
       paths.push({ key: 'siege', label: PATH_LABEL.siege, status, statusLabel: STATUS_LABEL[status], detail })
     }

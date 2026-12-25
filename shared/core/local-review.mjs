@@ -14,9 +14,10 @@ import { RADAR_KEYS } from './synergy.mjs'
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
 
 const PHASE_COPY = {
-  early: '前期强势（前 8 分钟）：利用线权与野区入侵尽早建立经济差，滚起雪球压缩对手发育空间。',
-  mid: '中期发力（8–15 分钟）：围绕主宰/暴君团战与中一塔争夺打节奏，抓住装备成型窗口奠定胜势。',
-  late: '中后期大核（15 分钟后）：前期稳住发育与视野，避免无谓接团，拖到双 C 核心装成型后正面接管团战。',
+  early: '前期强势（0–8 分钟）：优先抢中线权与河道资源，趁对手发育未成型前主动入侵野区提速滚雪球。',
+  mid: '中期发力（8–15 分钟）：围绕主宰/暴君团战与中外塔争夺打节奏，抓住核心两件套窗口奠定胜势。',
+  late: '中后期大核（15 分钟+）：前期稳住视野与兵线发育、减少无谓接团，拖到核心三件套成型后正面接管团战。',
+  balanced: '全期均衡衔接：前、中、后期均有发力点，根据对手强势期灵活选择提速逼团或稳守反打。',
 }
 
 function summarizeTeam({ side, name, oppName, synergy, closure, axes, meta, oppClosure }) {
@@ -70,10 +71,18 @@ function summarizeTeam({ side, name, oppName, synergy, closure, axes, meta, oppC
     weaknesses.push('阵容七项闭环齐全，容错较高，需防范对手针对性避战拉扯')
   }
 
-  // 4. 强势期与推荐打法
-  const phaseCounts = synergy.structure.phaseCounts || {}
-  const dominantPhase = Object.entries(phaseCounts).sort((a, b) => b[1] - a[1])[0]?.[0] || 'mid'
-  const keyTiming = PHASE_COPY[dominantPhase] || PHASE_COPY.mid
+  // 4. 强势期与推荐打法（修复 phaseCounts -> phaseCount 拼写 Bug，按真实人数分布判定发力期）
+  const phaseCount = synergy.structure.phaseCount || { early: 0, mid: 0, late: 0 }
+  const earlyN = phaseCount.early || 0
+  const midN = phaseCount.mid || 0
+  const lateN = phaseCount.late || 0
+  let dominantPhase = 'balanced'
+  if (earlyN >= 2 && earlyN >= lateN + 1 && midN <= 3) dominantPhase = 'early'
+  else if (lateN >= 2 && lateN >= earlyN + 1 && midN <= 3) dominantPhase = 'late'
+  else if (midN >= 3) dominantPhase = 'mid'
+  else if (earlyN > lateN) dominantPhase = 'early'
+  else if (lateN > earlyN) dominantPhase = 'late'
+  const keyTiming = `${PHASE_COPY[dominantPhase]}（前${earlyN}/中${midN}/后${lateN}）`
 
   const openPaths = (closure.paths?.paths || []).filter((p) => p.status === 'open')
   const gameplan = []
@@ -174,7 +183,14 @@ export function createLocalReviewEngine({
     const metaCompare = metaModel.compare(bluePicks, redPicks)
     const blueMeta = metaCompare.blue
     const redMeta = metaCompare.red
-    const metaPolicy = metaUsagePolicy(Math.abs(closureCompare.gap || 0), metaCompare.sampleReady)
+    const baseMetaPolicy = metaUsagePolicy(Math.abs(closureCompare.gap || 0), metaCompare.sampleReady)
+    const metaPolicy = metaCompare.fused
+      ? {
+        ...baseMetaPolicy,
+        diagnosticOnly: false,
+        text: '版本强度以巅峰赛与主流博主梯度共识为主基准（KPL 职业胜率作轻量微调），在综合胜率中占约 20% 权重。',
+      }
+      : baseMetaPolicy
     const counters = counterEngine
       ? counterEngine.analyze(bluePicks, redPicks)
       : { blueHits: [], redHits: [], blueScore: 0, redScore: 0, diff: 0 }
@@ -194,7 +210,7 @@ export function createLocalReviewEngine({
       redName,
     })
 
-    // 5. 四维唯一裁判公式（体系 30% / 克制与协同 25% / 五轴与对位 25% / 版本强度 20%）
+    // 5. 四维唯一裁判公式（体系 30% / 跨队克制协同与化学反应 25% / 五轴与逐路对位 25% / 版本强度 20%）
     const UNPLAYED_META_BASELINE = 32
     const effectiveMetaAvg = (metaTeam) => {
       if (!metaTeam?.members?.length) return 50
@@ -217,7 +233,22 @@ export function createLocalReviewEngine({
     }
     const comboDiff = comboScoreOf(synergyMatchup.blue) - comboScoreOf(synergyMatchup.red)
 
+    // 5a. 体系闭环支柱（连续平滑边际递减，消除 |diff|>=2 的悬崖跳变与暴力砍半）
     const closureDiff = blueClosure.passed - redClosure.passed
+    const absClose = Math.abs(closureDiff)
+    const smoothClosureMag = absClose === 0
+      ? 0
+      : absClose === 1
+        ? 3.0
+        : absClose === 2
+          ? 5.8
+          : 5.8 + (absClose - 2) * 2.3
+    const pillarClosure = Math.sign(closureDiff) * smoothClosureMag
+
+    // 5b. 跨队克制 + 协同 + 化学反应支柱（含 19 组机制克制、经济分配、连续手长风筝与 4 维风格相克）
+    const pillarCounterSynergy = counters.diff * 1.05 + comboDiff * 0.50 + chemistry.totalDiff * 0.78
+
+    // 5c. 五轴 + 逐路对位支柱（正式接入 matchup.lanes，含手动换路、同路克制与错位补位惩罚）
     const axesWeighted = (
       matchup.axes.teamfight.diff * 0.28
       + matchup.axes.lane.diff * 0.22
@@ -225,48 +256,92 @@ export function createLocalReviewEngine({
       + matchup.axes.rotate.diff * 0.17
       + matchup.axes.siege.diff * 0.15
     )
+    const activeLanes = matchup.lanes.filter((l) => !l.vacant)
+    const laneEdgeAvg = activeLanes.length
+      ? activeLanes.reduce((sum, l) => sum + l.edge, 0) / activeLanes.length
+      : 0
+    // 分路错位惩罚：把英雄放到非主/副路或直接空缺分路，真实扣减对位胜率
+    const laneRoleScore = (sideKey) => matchup.lanes.reduce((pen, l) => {
+      const slot = l[sideKey]
+      if (!slot) return pen - 3.5
+      return slot.natural ? pen : pen - 2.2
+    }, 0)
+    const offRoleDiff = laneRoleScore('blue') - laneRoleScore('red')
+    const pillarAxes = axesWeighted * 0.36 + laneEdgeAvg * 0.85 + offRoleDiff
 
-    // 四大支柱统一折算到 [-22, +22] 胜率偏移量（含化学反应：经济冲突与手长风筝）
-    const pillarClosure = closureDiff * (Math.abs(closureDiff) >= 2 ? 5.2 : 3.4)
-    const pillarCounterSynergy = counters.diff * 0.85 + comboDiff * 0.7 + chemistry.totalDiff * 0.9
-    const pillarAxes = axesWeighted * 0.45
-    const pillarMeta = effMetaDiff * 0.42
+    // 5d. 三源融合版本强度支柱
+    const pillarMeta = effMetaDiff * 0.45
 
-    // 体系闭环差 >= 2 时体系优先，避免局部对线分覆盖严重体系缺口
-    const rawEdge = Math.abs(closureDiff) >= 2
-      ? pillarClosure + pillarCounterSynergy * 0.65 + pillarAxes * 0.45 + pillarMeta * 0.5
-      : pillarClosure + pillarCounterSynergy + pillarAxes + pillarMeta
+    // 平滑 S 型曲线（tanh）映射至 [15, 85]：大差距平滑拉开层次、消灭 28/72 硬截断撞墙
+    const toSmoothWinRate = (edge) => Math.round(50 + 35 * Math.tanh(edge / 44))
+    const rawEdge = pillarClosure + pillarCounterSynergy + pillarAxes + pillarMeta
 
-    const blueWinRate = Math.round(clamp(50 + rawEdge, 28, 72))
+    const blueWinRate = toSmoothWinRate(rawEdge)
     const redWinRate = 100 - blueWinRate
     const favoredSide = Math.abs(blueWinRate - 50) <= 2 ? 'even' : blueWinRate > 50 ? 'blue' : 'red'
-    const confidence = Math.abs(blueWinRate - 50) >= 8 ? '高' : Math.abs(blueWinRate - 50) >= 4 ? '中' : '低'
+    const confidence = Math.abs(blueWinRate - 50) >= 10 ? '高' : Math.abs(blueWinRate - 50) >= 5 ? '中' : '低'
 
-    // 前 / 中 / 后期三段节奏曲线（经济冲突会额外拖累前中期发育）
+    // 前 / 中 / 后期三段节奏曲线（同步采用平滑 tanh 曲线，避免撞死在 28/72）
     const bPhase = blueSynergy.structure.phaseCount || { early: 0, mid: 0, late: 0 }
     const rPhase = redSynergy.structure.phaseCount || { early: 0, mid: 0, late: 0 }
-    const earlyDelta = (bPhase.early - rPhase.early) * 3.2 + chemistry.economyDiff * 0.6 + chemistry.kiteEdge * 0.5 + (matchup.axes.lane.diff * 0.28 + matchup.axes.skirmish.diff * 0.22) + rawEdge * 0.38
-    const midDelta = (bPhase.mid - rPhase.mid) * 2.2 + chemistry.economyDiff * 0.8 + chemistry.kiteEdge * 0.6 + (matchup.axes.rotate.diff * 0.22 + matchup.axes.teamfight.diff * 0.22) + rawEdge * 0.65
-    const lateDelta = (bPhase.late - rPhase.late) * 3.8 + chemistry.kiteEdge * 0.5 + (matchup.axes.teamfight.diff * 0.25 + matchup.axes.siege.diff * 0.15) + rawEdge * 0.58
+    const earlyDelta = (bPhase.early - rPhase.early) * 3.4 + chemistry.economyDiff * 0.65 + chemistry.kiteEdge * 0.55 + (matchup.axes.lane.diff * 0.30 + matchup.axes.skirmish.diff * 0.24 + laneEdgeAvg * 0.65) + rawEdge * 0.36
+    const midDelta = (bPhase.mid - rPhase.mid) * 2.4 + chemistry.economyDiff * 0.8 + chemistry.kiteEdge * 0.6 + (chemistry.styleDiff || 0) * 0.5 + (matchup.axes.rotate.diff * 0.24 + matchup.axes.teamfight.diff * 0.24) + rawEdge * 0.62
+    const lateDelta = (bPhase.late - rPhase.late) * 4.0 + chemistry.kiteEdge * 0.55 + (chemistry.styleDiff || 0) * 0.45 + (matchup.axes.teamfight.diff * 0.28 + matchup.axes.siege.diff * 0.18) + rawEdge * 0.56
     const phaseCurve = [
-      { key: 'early', label: '前期 · 0–8m', blue: Math.round(clamp(50 + earlyDelta, 28, 72)) },
-      { key: 'mid', label: '中期 · 8–15m', blue: Math.round(clamp(50 + midDelta, 28, 72)) },
-      { key: 'late', label: '后期 · 15m+', blue: Math.round(clamp(50 + lateDelta, 28, 72)) },
+      { key: 'early', label: '前期 · 0–8m', blue: toSmoothWinRate(earlyDelta) },
+      { key: 'mid', label: '中期 · 8–15m', blue: toSmoothWinRate(midDelta) },
+      { key: 'late', label: '后期 · 15m+', blue: toSmoothWinRate(lateDelta) },
     ].map((pt) => ({ ...pt, red: 100 - pt.blue }))
 
     const leaderName = favoredSide === 'blue' ? blueName : favoredSide === 'red' ? redName : ''
+    const loserName = favoredSide === 'blue' ? redName : favoredSide === 'red' ? blueName : ''
+    const dir = favoredSide === 'blue' ? 1 : favoredSide === 'red' ? -1 : 0
     const summaryParts = []
+
     if (favoredSide === 'even') {
-      summaryParts.push(`双方阵容整体势均力敌（体系闭环 ${blueName} ${blueClosure.passed}/${blueClosure.total} vs ${redName} ${redClosure.passed}/${redClosure.total}），胜负更取决于前中期节奏执行与关键团战拉扯。`)
-    } else if (Math.abs(closureDiff) >= 2) {
-      summaryParts.push(`${leaderName}体系闭环度明显领先（${blueName} ${blueClosure.passed}/${blueClosure.total} vs ${redName} ${redClosure.passed}/${redClosure.total}），团战容错与胜利路径完整度占优。`)
+      summaryParts.push(`双方阵容整体势均力敌（体系闭环 ${blueName} ${blueClosure.passed}/${blueClosure.total} vs ${redName} ${redClosure.passed}/${redClosure.total}），胜负取决于前中期节奏执行与关键团战先手。`)
     } else {
-      const topAxis = Object.entries(AXIS_LABEL)
-        .map(([k, l]) => ({ label: l, lead: favoredSide === 'blue' ? matchup.axes[k].diff : -matchup.axes[k].diff }))
-        .sort((a, b) => b.lead - a.lead)[0]
-      summaryParts.push(`${leaderName}在综合阵容对抗中略占上风${topAxis && topAxis.lead >= 6 ? `，尤其在「${topAxis.label}」领先 ${topAxis.lead} 分` : ''}。`)
+      // 按实际四大支柱在胜方方向上的贡献排序，绝不再出现「胜方与描述支柱方向自相矛盾」
+      const reasons = []
+      if (pillarClosure * dir >= 2.8) {
+        reasons.push(`体系闭环更完整（${blueName} ${blueClosure.passed}/${blueClosure.total} vs ${redName} ${redClosure.passed}/${redClosure.total}）`)
+      }
+      if (counters.diff * dir >= 2.5) {
+        const topHit = dir > 0 ? counters.blueHits[0] : counters.redHits[0]
+        if (topHit) reasons.push(`机制克制占优（${topHit.by}${topHit.tag}）`)
+      }
+      if (chemistry.totalDiff * dir >= 2.2) {
+        const loserChem = dir > 0 ? chemistry.red : chemistry.blue
+        if (loserChem.roamPenalty <= -3) reasons.push(`${loserName}存在非体系双游走重叠`)
+        else if (chemistry.kiteWinner === favoredSide) reasons.push('手长拉扯风筝占优')
+        else if (loserChem.economyStatus === 'conflict') reasons.push(`${loserName}存在多核抢钱发育冲突`)
+        else if (chemistry.styleNotes?.some((n) => n.winner === favoredSide)) reasons.push('跨队风格相克占优')
+      }
+      if (pillarAxes * dir >= 2.5) {
+        const topAxis = Object.entries(AXIS_LABEL)
+          .map(([k, l]) => ({ label: l, lead: dir * matchup.axes[k].diff }))
+          .sort((a, b) => b.lead - a.lead)[0]
+        if (topAxis && topAxis.lead >= 5) reasons.push(`「${topAxis.label}」领先 ${topAxis.lead} 分`)
+      }
+      if (pillarMeta * dir >= 2.2) {
+        reasons.push(`版本梯度更扎实（${blueMeta.avg} vs ${redMeta.avg}）`)
+      }
+      const degree = Math.abs(blueWinRate - 50) >= 12 ? '占据明显优势' : Math.abs(blueWinRate - 50) >= 6 ? '综合占优' : '略占上风'
+      summaryParts.push(
+        reasons.length
+          ? `${leaderName}${degree}，核心优势在于${reasons.slice(0, 2).join('且')}。`
+          : `${leaderName}在综合对局博弈中${degree}。`,
+      )
     }
-    if (closureCompare.paths?.text) summaryParts.push(closureCompare.paths.text)
+    if (closureCompare.paths?.side && closureCompare.paths?.text) {
+      const pathText = closureCompare.paths.text.replace(/蓝方/g, blueName).replace(/红方/g, redName)
+      if (favoredSide !== 'even' && closureCompare.paths.side !== favoredSide) {
+        const pathWinner = closureCompare.paths.side === 'blue' ? blueName : redName
+        summaryParts.push(pathText.replace(`${pathWinner}路径更稳`, `不过${pathWinner}在胜利路径上仍有反打空间`))
+      } else {
+        summaryParts.push(pathText)
+      }
+    }
 
     // 6. 关键对位与克制卡片（机制硬克制优先 + 逐路对位差值最大分路 + 跨队结构互动）
     const matchups = []
@@ -287,6 +362,13 @@ export function createLocalReviewEngine({
       matchups.push({
         title: `${kiterName}手长风筝压制`,
         analysis: chemistry.kiteNote,
+      })
+    }
+    for (const sNote of (chemistry.styleNotes || []).slice(0, 2)) {
+      const sideLabel = sNote.winner === 'blue' ? blueName : redName
+      matchups.push({
+        title: `${sideLabel}风格相克占优`,
+        analysis: sNote.detail,
       })
     }
     const sharpLanes = matchup.lanes
@@ -313,29 +395,39 @@ export function createLocalReviewEngine({
       })
     }
 
-    // 7. 获胜条件
+    // 7. 本场核心获胜条件（彻底清除旧版元规则废话与硬编码「蓝方/红方」，全部给可执行实战胜负手）
     const keyFactors = []
-    if (counters.blueHits.length && counters.diff >= 3) {
+    if (counters.blueHits.length && counters.diff >= 2) {
       const top = counters.blueHits[0]
-      keyFactors.push(`${blueName}的「${top.by}」对 ${top.against.join('、')} 形成${top.tag}，团战盯防到位即可打断对手核心节奏`)
-    } else if (counters.redHits.length && counters.diff <= -3) {
+      keyFactors.push(`${blueName}的「${top.by}」对 ${top.against.join('、')} 形成${top.tag}，团战盯防到位即可打断${redName}核心节奏`)
+    } else if (counters.redHits.length && counters.diff <= -2) {
       const top = counters.redHits[0]
-      keyFactors.push(`${redName}的「${top.by}」对 ${top.against.join('、')} 形成${top.tag}，${blueName}需错位进场或提前消耗解掉克制点`)
+      keyFactors.push(`${redName}的「${top.by}」对 ${top.against.join('、')} 形成${top.tag}，${blueName}需错位进场或提前消耗化解克制点`)
     }
-    if (closureCompare.hint?.text) keyFactors.push(closureCompare.hint.text)
     if (chemistry.blue.economyStatus === 'conflict') keyFactors.push(`${blueName}经济冲突：${chemistry.blue.economyNote}`)
     if (chemistry.red.economyStatus === 'conflict') keyFactors.push(`${redName}经济冲突：${chemistry.red.economyNote}`)
     if (chemistry.kiteNote) keyFactors.push(chemistry.kiteNote)
-    if (synergyMatchup.blue.combos.length) {
+    if (sharpLanes.length) {
+      const topLane = sharpLanes[0]
+      const laneWin = topLane.leader === 'blue' ? blueName : redName
+      keyFactors.push(`${topLane.lane}对位突破口：${laneWin}（${topLane.leader === 'blue' ? topLane.blue?.name : topLane.red?.name}）领先 ${Math.abs(topLane.edge)} 分，应优先围绕该路建立线权辐射野区`)
+    }
+    const earlyBlue = phaseCurve[0].blue
+    const lateBlue = phaseCurve[2].blue
+    if (Math.abs(earlyBlue - lateBlue) >= 6) {
+      if (earlyBlue > lateBlue) {
+        keyFactors.push(`节奏时间差：${blueName}前期占优（${earlyBlue}%）但后期回落至 ${lateBlue}%，需在 12 分钟前提速滚雪球，${redName}稳守高地拖大后期即可翻盘`)
+      } else {
+        keyFactors.push(`节奏时间差：${redName}前期更强（${100 - earlyBlue}%）但后期${blueName}反超至 ${lateBlue}%，${blueName}稳住前 8 分钟发育即可接管中后期团战`)
+      }
+    }
+    if (synergyMatchup.blue.combos.length && keyFactors.length < 4) {
       const c = synergyMatchup.blue.combos[0]
       keyFactors.push(`${blueName}能否围绕「${c.name}」（${c.heroes.join(' + ')}）打出连贯配合`)
     }
-    if (synergyMatchup.red.combos.length) {
+    if (synergyMatchup.red.combos.length && keyFactors.length < 4) {
       const c = synergyMatchup.red.combos[0]
       keyFactors.push(`${redName}能否围绕「${c.name}」（${c.heroes.join(' + ')}）找到破局窗口`)
-    }
-    for (const note of matchup.notes.slice(0, 2)) {
-      if (keyFactors.length < 4) keyFactors.push(note)
     }
     if (keyFactors.length < 3) {
       keyFactors.push('10 分钟暗影主宰/暴君节点团战的先手开团与后排保护执行')

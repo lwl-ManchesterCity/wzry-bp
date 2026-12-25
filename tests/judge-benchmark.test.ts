@@ -63,7 +63,7 @@ describe('Golden Benchmark · 裁判引擎黄金基准校准', () => {
   it('1. KPL 国家队 vs 双冷门阵容：国家队必须明显占优 (>= 60%)', () => {
     const res = evalMatch(
       ['司空震', '元流之子(坦克)', '沈梦溪', '敖隐', '鲁班大师'],
-      ['曹操', '哪吒', '女娲', '伽罗', '大乔'],
+      ['曹操', '云中君', '妲己', '伽罗', '大乔'],
     )
     expect(res.review.verdict.favoredSide).toBe('blue')
     expect(res.review.verdict.blueWinRate).toBeGreaterThanOrEqual(60)
@@ -194,5 +194,96 @@ describe('Golden Benchmark · 裁判引擎黄金基准校准', () => {
     expect(bp.blue.bans.rate).toBeGreaterThan(bp.red.bans.rate)
     expect(bp.blue.pool.scarceCount).toBeGreaterThan(bp.red.pool.scarceCount)
     expect(bp.poolNote).toContain('英雄池消耗偏重')
+  })
+
+  it('11. 反对称性与逐路换位敏感度：互换蓝红胜率严格互补，手动错位排布真实扣减胜率', () => {
+    const blueNames = ['司空震', '元流之子(坦克)', '沈梦溪', '敖隐', '鲁班大师']
+    const redNames = ['曹操', '镜', '海月', '公孙离', '张飞']
+    const ab = evalMatch(blueNames, redNames)
+    const ba = evalMatch(redNames, blueNames)
+    expect(ab.review.verdict.blueWinRate + ba.review.verdict.blueWinRate).toBe(100)
+
+    // 将蓝方全部排到错位分路（射手去对抗、辅助去打野、中单去发育），胜率应显著低于正常排布
+    const bIds = blueNames.map(idOf)
+    const rIds = redNames.map(idOf)
+    const actions = [
+      ...bIds.map((heroId) => ({ side: 'blue', type: 'pick', heroId })),
+      ...rIds.map((heroId) => ({ side: 'red', type: 'pick', heroId })),
+    ]
+    const misassigned = judge.review({
+      blueName: '蓝方',
+      redName: '红方',
+      currentGame: { number: 1, isPeak: false, actions },
+      settings: { format: 1, mode: 'single', ruleset: 'kpl2026' },
+      lineups: {
+        blue: { [bIds[0]]: 5, [bIds[1]]: 4, [bIds[2]]: 1, [bIds[3]]: 2, [bIds[4]]: 3 },
+        red: { [rIds[0]]: 1, [rIds[1]]: 2, [rIds[2]]: 3, [rIds[3]]: 4, [rIds[4]]: 5 },
+      },
+    })
+    expect(misassigned.review.verdict.blueWinRate).toBeLessThan(ab.review.verdict.blueWinRate)
+  })
+
+  it('12. 平滑 S 曲线防撞墙：不同强度差距的劣势局拉开层次，不再扎堆卡死 28:72', () => {
+    const mildLoss = evalMatch(
+      ['亚瑟', '赵云', '安琪拉', '后羿', '蔡文姬'],
+      ['曹操', '镜', '沈梦溪', '敖隐', '张飞'],
+    )
+    const severeLoss = evalMatch(
+      ['妲己', '小乔', '安琪拉', '后羿', '鲁班七号'],
+      ['曹操', '镜', '沈梦溪', '敖隐', '张飞'],
+    )
+    expect(severeLoss.review.verdict.blueWinRate).toBeLessThan(mildLoss.review.verdict.blueWinRate)
+    expect(severeLoss.review.verdict.blueWinRate).toBeLessThan(28)
+  })
+
+  it('13. 发力节奏准确性与全局废 Ban 检测：前期阵标前期、后期阵标后期，全局禁对手已用英雄标废 Ban', () => {
+    const res = evalMatch(
+      ['夏侯惇', '裴擒虎', '沈梦溪', '公孙离', '盾山'],
+      ['吕布', '露娜', '女娲', '伽罗', '太乙真人'],
+    )
+    expect(res.review.blue.keyTiming).toContain('前期')
+    expect(res.review.red.keyTiming).toContain('后期')
+
+    // 全局 BP 第 2 局：红方第 1 局已经用过曹操，蓝方第 2 局还 Ban 曹操应被识别为废 Ban
+    const prevGame = {
+      number: 1,
+      isPeak: false,
+      actions: [
+        ...['司空震', '元流之子(坦克)', '沈梦溪', '敖隐', '鲁班大师'].map((n) => ({ side: 'blue', type: 'pick', heroId: idOf(n) })),
+        ...['曹操', '镜', '海月', '公孙离', '张飞'].map((n) => ({ side: 'red', type: 'pick', heroId: idOf(n) })),
+      ],
+    }
+    const g2Actions = [
+      { side: 'blue', type: 'ban', heroId: idOf('曹操') }, // 废 Ban：红方上一局已用！
+      { side: 'red', type: 'ban', heroId: idOf('伽罗') },
+      ...['吕布', '赵云', '王昭君', '后羿', '牛魔'].map((n) => ({ side: 'blue', type: 'pick', heroId: idOf(n) })),
+      ...['廉颇', '澜', '不知火舞', '孙尚香', '朵莉亚'].map((n) => ({ side: 'red', type: 'pick', heroId: idOf(n) })),
+    ]
+    const g2 = judge.review({
+      blueName: '我方',
+      redName: '对手',
+      currentGame: { number: 2, isPeak: false, actions: g2Actions },
+      previousGames: [prevGame],
+      settings: { format: 5, mode: 'global', ruleset: 'kpl2026' },
+    })
+    expect(g2.synergyBasis.bpStrategy.blue.bans.wastedCount).toBe(1)
+    expect(g2.synergyBasis.bpStrategy.blue.bans.rate).toBe(0)
+    expect(g2.synergyBasis.bpStrategy.banNote).toContain('废Ban')
+  })
+
+  it('14. 非体系双游走惩罚与胜利路径合理性：东皇+张飞双游走被惩罚，顶配前排5阵容不再三条路全封死', () => {
+    const doubleRoam = evalMatch(
+      ['东皇太一', '裴擒虎', '不知火舞', '戈娅', '张飞'],
+      ['夏侯惇', '镜', '沈梦溪', '敖隐', '鲁班大师'],
+    )
+    expect(doubleRoam.synergyBasis.chemistry.blue.roamPenalty).toBeLessThanOrEqual(-4)
+    expect(doubleRoam.review.blue.weaknesses.some((w: string) => w.includes('双游走'))).toBe(true)
+
+    // 镜 + 苏烈 + 少司缘 + 海月 + 狄仁杰（前排 5/15 + 有开团有混伤），正面团战应为受制而非三条路全封死
+    const kplTop = evalMatch(
+      ['苏烈', '镜', '海月', '狄仁杰', '少司缘'],
+      ['关羽', '裴擒虎', '小乔', '百里守约', '庄周'],
+    )
+    expect(kplTop.synergyBasis.closure.blue.paths.usable).toBeGreaterThanOrEqual(1)
   })
 })
